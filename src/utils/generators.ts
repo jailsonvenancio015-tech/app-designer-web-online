@@ -245,3 +245,71 @@ export function buildTypeScale(baseSize = 16, ratio = 1.25): TypeScaleStep[] {
     { label: 'Caption', size: Math.max(10, round(b / r)), weight: '500', sample: 'LEGENDA OU RÓTULO AUXILIAR' },
   ];
 }
+
+// Authentic Code 39 symbology table (9 bars/spaces: n=narrow, w=wide)
+const CODE39_MAP: Record<string, string> = {
+  '0': 'nnnwwnwnn', '1': 'wnnwnnnnw', '2': 'nnwwnnnnw', '3': 'wnwwnnnnn',
+  '4': 'nnnwwnnnw', '5': 'wnnwwnnnn', '6': 'nnwwwnnnn', '7': 'nnnwnnwnw',
+  '8': 'wnnwnnwnn', '9': 'nnwwnnwnn', A: 'wnnnnwnnw', B: 'nnwnnwnnw',
+  C: 'wnwnnwnnn', D: 'nnnnwwnnw', E: 'wnnnwwnnn', F: 'nnwnwwnnn',
+  G: 'nnnnnwwnw', H: 'wnnnnwwnn', I: 'nnwnnwwnn', J: 'nnnnwwwnn',
+  K: 'wnnnnnnww', L: 'nnwnnnnww', M: 'wnwnnnnwn', N: 'nnnnwnnww',
+  O: 'wnnnwnnwn', P: 'nnwnwnnwn', Q: 'nnnnnnwww', R: 'wnnnnnwwn',
+  S: 'nnwnnnwwn', T: 'nnnnwnwwn', U: 'wwnnnnnnw', V: 'nwwnnnnnw',
+  W: 'wwwnnnnnn', X: 'nwnnwnnnw', Y: 'wwnnwnnnn', Z: 'nwwnwnnnn',
+  '-': 'nwnnnnwnw', '.': 'wwnnnnwnn', ' ': 'nwwnnnwnn', $: 'nwnwnwnnn',
+  '/': 'nwnwnnnwn', '+': 'nwnnnwnwn', '%': 'nnnwnwnwn', '*': 'nwnnwnwnn',
+};
+
+export function buildCode39Svg(options: {
+  text: string;
+  color?: string;
+  bg?: string;
+  height?: number;
+  showLabel?: boolean;
+}): { svg: string; dataUrl: string; encoded: string } {
+  const clean = (options.text || 'FORMA-2025')
+    .toUpperCase()
+    .split('')
+    .filter((ch) => ch !== '*' && CODE39_MAP[ch])
+    .join('')
+    .slice(0, 20) || 'FORMA-2025';
+  const encoded = `*${clean}*`;
+  const narrow = 2;
+  const wide = 5;
+  const barH = clamp(Math.round(options.height ?? 72), 36, 140);
+  const padX = 14;
+  const padY = 12;
+  const labelH = options.showLabel === false ? 0 : 22;
+  const fg = normalizeHex(options.color, '#111827');
+  const bg = options.bg ? normalizeHex(options.bg, '#FFFFFF') : '#FFFFFF';
+
+  let cursor = padX;
+  const rects: string[] = [];
+  for (let c = 0; c < encoded.length; c++) {
+    const pattern = CODE39_MAP[encoded[c]];
+    for (let i = 0; i < 9; i++) {
+      const w = pattern[i] === 'w' ? wide : narrow;
+      if (i % 2 === 0) {
+        rects.push(`<rect x="${cursor}" y="${padY}" width="${w}" height="${barH}" fill="${fg}"/>`);
+      }
+      cursor += w;
+    }
+    cursor += narrow; // inter-character gap
+  }
+
+  const totalW = cursor - narrow + padX;
+  const totalH = padY + barH + labelH + padY;
+  const labelEl =
+    options.showLabel === false
+      ? ''
+      : `<text x="${(totalW / 2).toFixed(1)}" y="${padY + barH + 17}" text-anchor="middle" font-family="monospace" font-size="13" font-weight="600" letter-spacing="2" fill="${fg}">${clean}</text>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalW} ${totalH}" width="${totalW}" height="${totalH}"><rect width="${totalW}" height="${totalH}" rx="8" fill="${bg}"/>${rects.join('')}${labelEl}</svg>`;
+  return { svg, dataUrl: encodeSvg(svg), encoded };
+}
+
+export function matchHex(a: string | undefined, b: string | undefined): boolean {
+  if (!a || !b) return false;
+  return normalizeHex(a, '#000000') === normalizeHex(b, '#FFFFFF');
+}
+

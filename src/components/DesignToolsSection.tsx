@@ -180,6 +180,10 @@ export const DesignToolsSection: React.FC<DesignToolsSectionProps> = ({
                 ['blob', 'Bolhas'],
                 ['pattern', 'Padrões'],
                 ['contrast', 'WCAG'],
+                ['barcode', 'Código'],
+                ['badge', 'Selo'],
+                ['mockup', 'Mockup'],
+                ['table', 'Tabela'],
               ] as Array<[GeneratorTab, string]>).map(([gt, label]) => (
                 <button
                   key={gt}

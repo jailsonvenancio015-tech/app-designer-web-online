@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Clock,
@@ -193,6 +193,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [editingBrand, setEditingBrand] = useState(false);
   const [brandDraft, setBrandDraft] = useState(displayName);
   const [configOpen, setConfigOpen] = useState(false);
+  const configWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!configOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (configWrapRef.current && !configWrapRef.current.contains(e.target as Node)) {
+        setConfigOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfigOpen(false);
+    };
+    window.addEventListener('pointerdown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [configOpen]);
 
   const pinnedProjects = useMemo(() => getPinnedProjects(projects), [projects]);
   const filtered = useMemo(
@@ -489,7 +508,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           {filter !== 'templates' && (
             <section className="space-y-3" aria-label="Lista de projetos">
               {/* Minimal Organize Toolbar */}
-              <div className="flex items-center justify-between gap-3 relative">
+              <div ref={configWrapRef} className="flex items-center justify-between gap-3 relative">
                 <div className="flex items-center gap-2 min-w-0">
                   <h2 className="text-[12px] font-semibold text-[var(--text-sec)]">
                     {filter === 'trash' ? 'Excluídos' : 'Seus arquivos'}

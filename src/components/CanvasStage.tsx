@@ -2763,6 +2763,42 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         </div>
       )}
 
+      {/* Minimal Canvas Zoom HUD */}
+      <div
+        onPointerDown={(e) => e.stopPropagation()}
+        role="group"
+        aria-label="Controles de zoom do canvas"
+        className="ui3-dock absolute top-7 right-3 px-1 py-0.5 flex items-center gap-0.5 z-40"
+      >
+        <button
+          type="button"
+          aria-label="Diminuir zoom"
+          title="Diminuir zoom"
+          onClick={() => onSetView(clamp(zoom / 1.2, 0.15, 5), panX, panY)}
+          className="w-6 h-6 rounded hover:bg-[var(--bg-hover)] text-[var(--text-sec)] hover:text-[var(--text)] text-[13px] font-medium flex items-center justify-center"
+        >
+          −
+        </button>
+        <button
+          type="button"
+          aria-label="Redefinir zoom para 100%"
+          title="Voltar para 100%"
+          onClick={() => onSetView(1, 48, 28)}
+          className="px-1.5 h-6 rounded hover:bg-[var(--bg-hover)] text-[10.5px] font-mono-num text-[var(--text)] min-w-[42px] text-center"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          aria-label="Aumentar zoom"
+          title="Aumentar zoom"
+          onClick={() => onSetView(clamp(zoom * 1.2, 0.15, 5), panX, panY)}
+          className="w-6 h-6 rounded hover:bg-[var(--bg-hover)] text-[var(--text-sec)] hover:text-[var(--text)] text-[13px] font-medium flex items-center justify-center"
+        >
+          +
+        </button>
+      </div>
+
       {/* Alt Distance Tooltip */}
       {distanceTip && (
         <div

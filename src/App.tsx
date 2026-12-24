@@ -65,6 +65,8 @@ import { ShortcutsModal } from './components/ShortcutsModal';
 import { EditorMenuBar, type MenuGroup } from './components/EditorMenuBar';
 import { DesignGeneratorsModal, type GeneratorTab } from './components/DesignGeneratorsModal';
 import { MAX_PINNED_PROJECTS, togglePinProject } from './utils/home';
+import { matchHex } from './utils/generators';
+import { recolorSvgDataUrl } from './utils/iconCatalog';
 
 function deepClone<T>(val: T): T {
   return JSON.parse(JSON.stringify(val)) as T;
@@ -1058,7 +1060,25 @@ export default function App() {
       { id: 'tool-star', label: 'Ferramenta Estrela', category: 'Ferramentas', run: () => setActiveTool('star') },
       { id: 'tool-pen', label: 'Ferramenta Caneta vetorial', category: 'Ferramentas', shortcut: 'P', run: () => setActiveTool('pen') },
       { id: 'tool-pencil', label: 'Ferramenta Lápis mão livre', category: 'Ferramentas', shortcut: 'Shift+P', run: () => setActiveTool('pencil') },
+      { id: 'tool-brush', label: 'Ferramenta Pincel / Marca-texto', category: 'Ferramentas', shortcut: 'B', run: () => setActiveTool('brush') },
+      { id: 'tool-eraser', label: 'Ferramenta Borracha', category: 'Ferramentas', shortcut: 'E', run: () => setActiveTool('eraser') },
+      { id: 'tool-measure', label: 'Ferramenta Régua medidora', category: 'Ferramentas', shortcut: 'M', run: () => setActiveTool('measure') },
+      { id: 'tool-eyedropper', label: 'Conta-gotas', category: 'Ferramentas', shortcut: 'I', run: () => setActiveTool('eyedropper') },
+      { id: 'tool-zoom', label: 'Ferramenta Lupa / Zoom', category: 'Ferramentas', shortcut: 'Z', run: () => setActiveTool('zoom') },
+      { id: 'tool-hand', label: 'Ferramenta Mão / Pan', category: 'Ferramentas', shortcut: 'H', run: () => setActiveTool('hand') },
       { id: 'tool-text', label: 'Ferramenta Texto', category: 'Ferramentas', shortcut: 'T', run: () => setActiveTool('text') },
+      { id: 'open-icons', label: 'Abrir Biblioteca de 1.638 Ícones Vetoriais', category: 'Ativos', run: () => { setUiHidden(false); setLeftTab('icons'); } },
+      { id: 'gen-wave', label: 'Gerador de Ondas SVG', category: 'Geradores', run: () => { setGeneratorsTab('wave'); setGeneratorsOpen(true); } },
+      { id: 'gen-blob', label: 'Gerador de Bolhas Orgânicas SVG', category: 'Geradores', run: () => { setGeneratorsTab('blob'); setGeneratorsOpen(true); } },
+      { id: 'gen-pattern', label: 'Gerador de Padrões SVG', category: 'Geradores', run: () => { setGeneratorsTab('pattern'); setGeneratorsOpen(true); } },
+      { id: 'gen-burst', label: 'Gerador de Raios / Radar / Selo', category: 'Geradores', run: () => { setGeneratorsTab('burst'); setGeneratorsOpen(true); } },
+      { id: 'gen-barcode', label: 'Gerador de Código de Barras (Code 39)', category: 'Geradores', run: () => { setGeneratorsTab('barcode'); setGeneratorsOpen(true); } },
+      { id: 'gen-badge', label: 'Criar Selo / Badge Editável', category: 'Geradores', run: () => { setGeneratorsTab('badge'); setGeneratorsOpen(true); } },
+      { id: 'gen-mockup', label: 'Inserir Mockup (Navegador, macOS, Mobile)', category: 'Geradores', run: () => { setGeneratorsTab('mockup'); setGeneratorsOpen(true); } },
+      { id: 'gen-table', label: 'Inserir Tabela Editável', category: 'Geradores', run: () => { setGeneratorsTab('table'); setGeneratorsOpen(true); } },
+      { id: 'gen-shades', label: 'Escala de Cor 50–900 e Substituir Cor', category: 'Cores', run: () => { setGeneratorsTab('shades'); setGeneratorsOpen(true); } },
+      { id: 'gen-type', label: 'Gerador de Escala Tipográfica', category: 'Texto', run: () => { setGeneratorsTab('type'); setGeneratorsOpen(true); } },
+      { id: 'gen-contrast', label: 'Verificador de Contraste WCAG AA/AAA', category: 'Acessibilidade', run: () => { setGeneratorsTab('contrast'); setGeneratorsOpen(true); } },
       { id: 'toggle-rulers', label: 'Mostrar/ocultar réguas', category: 'Visualizar', shortcut: 'Shift+R', run: () => setPrefs((p) => ({ ...p, showRulers: !p.showRulers })) },
       { id: 'toggle-ui', label: 'Mostrar/ocultar painéis', category: 'Visualizar', shortcut: 'Ctrl+\\', run: () => setUiHidden((v) => !v) },
       { id: 'zoom-fit', label: 'Ajustar à tela', category: 'Visualizar', shortcut: 'Shift+1', run: zoomToFit },
@@ -2082,6 +2102,14 @@ export default function App() {
         initialTab={generatorsTab}
         defaultAccent={prefs.accent}
         selectedColor={selectedObjects[0]?.fill?.color}
+        pageColors={Array.from(
+          new Set(
+            objects
+              .flatMap((o) => [o.fill?.color, o.stroke?.color, o.iconColor])
+              .filter((c): c is string => Boolean(c))
+              .map((c) => c.toUpperCase())
+          )
+        )}
         hasSelection={selectedObjects.length > 0}
         onClose={() => setGeneratorsOpen(false)}
         onInsertSvgLayer={(name, dataUrl, w, h, color) => {
@@ -2171,6 +2199,351 @@ export default function App() {
           setPageObjects((prev) => [...prev, ...items], true);
           setSelectedIds(items.map((o) => o.id));
           showToast('Escala tipográfica inserida');
+        }}
+        onInsertBadge={({ text, bg, fg, pill, dot }) => {
+          const gid = uid('grp');
+          const w = Math.max(92, Math.round(text.length * 9 + (dot ? 44 : 30)));
+          const h = 34;
+          const x = Math.round((window.innerWidth * 0.5 - panX) / Math.max(0.2, zoom) - w / 2);
+          const y = Math.round((window.innerHeight * 0.5 - panY) / Math.max(0.2, zoom) - h / 2);
+          const items: CanvasObject[] = [
+            makeBaseObject({
+              type: 'rect',
+              name: `Selo ${text}`,
+              groupId: gid,
+              x,
+              y,
+              w,
+              h,
+              radius: pill ? 999 : 8,
+              fill: { enabled: true, color: bg, opacity: 100, type: 'solid' },
+              stroke: { enabled: false, color: fg, width: 1, style: 'solid', align: 'inside' },
+            }),
+            ...(dot
+              ? [
+                  makeBaseObject({
+                    type: 'ellipse' as const,
+                    name: 'Indicador',
+                    groupId: gid,
+                    x: x + 13,
+                    y: y + 13,
+                    w: 8,
+                    h: 8,
+                    radius: 999,
+                    fill: { enabled: true, color: fg, opacity: 95, type: 'solid' as const },
+                    stroke: { enabled: false, color: fg, width: 1, style: 'solid' as const, align: 'inside' as const },
+                  }),
+                ]
+              : []),
+            makeBaseObject({
+              type: 'text',
+              name: `Texto ${text}`,
+              groupId: gid,
+              x: x + (dot ? 26 : 12),
+              y: y + 8,
+              w: w - (dot ? 36 : 24),
+              h: 18,
+              text,
+              fontSize: 12,
+              fontWeight: '700',
+              fill: { enabled: true, color: fg, opacity: 100, type: 'solid' },
+              ts: { size: 12, weight: '700', ls: 0.6, align: 'center', font: prefs.defaultFont },
+            }),
+          ];
+          setPageObjects((prev) => [...prev, ...items], true);
+          setSelectedIds(items.map((o) => o.id));
+          showToast(`Selo "${text}" inserido`);
+        }}
+        onInsertMockup={(kind, accent) => {
+          const gid = uid('grp');
+          const cx = Math.round((window.innerWidth * 0.5 - panX) / Math.max(0.2, zoom));
+          const cy = Math.round((window.innerHeight * 0.5 - panY) / Math.max(0.2, zoom));
+          const items: CanvasObject[] = [];
+          if (kind === 'browser' || kind === 'macos') {
+            const w = 640;
+            const h = 400;
+            const x = cx - w / 2;
+            const y = cy - h / 2;
+            items.push(
+              makeBaseObject({
+                type: 'frame',
+                name: kind === 'browser' ? 'Mockup Navegador' : 'Mockup macOS',
+                groupId: gid,
+                x,
+                y,
+                w,
+                h,
+                radius: 14,
+                clipContent: true,
+                fill: { enabled: true, color: '#0F172A', opacity: 100, type: 'solid' },
+                stroke: { enabled: true, color: '#334155', width: 1.5, style: 'solid', align: 'inside' },
+              }),
+              makeBaseObject({
+                type: 'rect',
+                name: 'Barra Superior',
+                groupId: gid,
+                x,
+                y,
+                w,
+                h: 38,
+                fill: { enabled: true, color: '#1E293B', opacity: 100, type: 'solid' },
+              }),
+              ...['#EF4444', '#F59E0B', '#10B981'].map((c, i) =>
+                makeBaseObject({
+                  type: 'ellipse',
+                  name: `Botão ${i + 1}`,
+                  groupId: gid,
+                  x: x + 14 + i * 18,
+                  y: y + 13,
+                  w: 11,
+                  h: 11,
+                  radius: 999,
+                  fill: { enabled: true, color: c, opacity: 100, type: 'solid' },
+                })
+              )
+            );
+            if (kind === 'browser') {
+              items.push(
+                makeBaseObject({
+                  type: 'rect',
+                  name: 'Barra URL',
+                  groupId: gid,
+                  x: x + 110,
+                  y: y + 8,
+                  w: w - 180,
+                  h: 22,
+                  radius: 6,
+                  fill: { enabled: true, color: '#0F172A', opacity: 100, type: 'solid' },
+                }),
+                makeBaseObject({
+                  type: 'text',
+                  name: 'URL',
+                  groupId: gid,
+                  x: x + 122,
+                  y: y + 12,
+                  w: 220,
+                  h: 14,
+                  text: 'https://formastudio.app',
+                  fontSize: 10,
+                  fill: { enabled: true, color: '#94A3B8', opacity: 100, type: 'solid' },
+                  ts: { size: 10, weight: '500', font: prefs.defaultFont },
+                })
+              );
+            }
+          } else if (kind === 'phone') {
+            const w = 260;
+            const h = 520;
+            const x = cx - w / 2;
+            const y = cy - h / 2;
+            items.push(
+              makeBaseObject({
+                type: 'frame',
+                name: 'Mockup Smartphone',
+                groupId: gid,
+                x,
+                y,
+                w,
+                h,
+                radius: 36,
+                clipContent: true,
+                fill: { enabled: true, color: '#0F172A', opacity: 100, type: 'solid' },
+                stroke: { enabled: true, color: '#475569', width: 4, style: 'solid', align: 'inside' },
+              }),
+              makeBaseObject({
+                type: 'rect',
+                name: 'Ilha Dinâmica',
+                groupId: gid,
+                x: x + 85,
+                y: y + 12,
+                w: 90,
+                h: 20,
+                radius: 999,
+                fill: { enabled: true, color: '#020617', opacity: 100, type: 'solid' },
+              }),
+              makeBaseObject({
+                type: 'rect',
+                name: 'Card Hero',
+                groupId: gid,
+                x: x + 18,
+                y: y + 54,
+                w: w - 36,
+                h: 140,
+                radius: 16,
+                fill: { enabled: true, color: accent, opacity: 100, type: 'linear', gradient: true, color2: '#7C3AED', angle: 135 },
+              }),
+              makeBaseObject({
+                type: 'rect',
+                name: 'Indicador Home',
+                groupId: gid,
+                x: x + 82,
+                y: y + h - 18,
+                w: 96,
+                h: 4,
+                radius: 999,
+                fill: { enabled: true, color: '#64748B', opacity: 80, type: 'solid' },
+              })
+            );
+          } else {
+            const w = 300;
+            const h = 210;
+            const x = cx - w / 2;
+            const y = cy - h / 2;
+            items.push(
+              makeBaseObject({
+                type: 'rect',
+                name: 'Card Perfil',
+                groupId: gid,
+                x,
+                y,
+                w,
+                h,
+                radius: 18,
+                fill: { enabled: true, color: '#1E293B', opacity: 100, type: 'solid' },
+                stroke: { enabled: true, color: '#334155', width: 1, style: 'solid', align: 'inside' },
+              }),
+              makeBaseObject({
+                type: 'ellipse',
+                name: 'Avatar',
+                groupId: gid,
+                x: x + 22,
+                y: y + 22,
+                w: 54,
+                h: 54,
+                radius: 999,
+                fill: { enabled: true, color: accent, opacity: 100, type: 'linear', gradient: true, color2: '#EC4899', angle: 135 },
+              }),
+              makeBaseObject({
+                type: 'text',
+                name: 'Nome',
+                groupId: gid,
+                x: x + 90,
+                y: y + 28,
+                w: 180,
+                h: 22,
+                text: 'Designer Criativo',
+                fontSize: 16,
+                fontWeight: '700',
+                fill: { enabled: true, color: '#F8FAFC', opacity: 100, type: 'solid' },
+                ts: { size: 16, weight: '700', font: prefs.defaultFont },
+              }),
+              makeBaseObject({
+                type: 'text',
+                name: 'Bio',
+                groupId: gid,
+                x: x + 90,
+                y: y + 52,
+                w: 180,
+                h: 18,
+                text: 'UI/UX · Design Systems',
+                fontSize: 12,
+                fill: { enabled: true, color: '#94A3B8', opacity: 100, type: 'solid' },
+                ts: { size: 12, weight: '400', font: prefs.defaultFont },
+              }),
+              makeBaseObject({
+                type: 'rect',
+                name: 'Botão Seguir',
+                groupId: gid,
+                x: x + 22,
+                y: y + 146,
+                w: w - 44,
+                h: 38,
+                radius: 10,
+                fill: { enabled: true, color: accent, opacity: 100, type: 'solid' },
+              }),
+              makeBaseObject({
+                type: 'text',
+                name: 'Rótulo Botão',
+                groupId: gid,
+                x: x + 22,
+                y: y + 156,
+                w: w - 44,
+                h: 18,
+                text: 'Seguir perfil',
+                fontSize: 13,
+                fontWeight: '600',
+                fill: { enabled: true, color: '#FFFFFF', opacity: 100, type: 'solid' },
+                ts: { size: 13, weight: '600', align: 'center', font: prefs.defaultFont },
+              })
+            );
+          }
+          setPageObjects((prev) => [...prev, ...items], true);
+          setSelectedIds(items.map((o) => o.id));
+          showToast('Mockup inserido');
+        }}
+        onInsertTable={({ rows, cols, header, accent }) => {
+          const gid = uid('grp');
+          const cellW = 110;
+          const cellH = 38;
+          const startX = Math.round((window.innerWidth * 0.5 - panX) / Math.max(0.2, zoom) - (cols * cellW) / 2);
+          const startY = Math.round((window.innerHeight * 0.5 - panY) / Math.max(0.2, zoom) - (rows * cellH) / 2);
+          const items: CanvasObject[] = [];
+          for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+              const isHead = header && r === 0;
+              items.push(
+                makeBaseObject({
+                  type: 'rect',
+                  name: `Célula ${r + 1},${c + 1}`,
+                  groupId: gid,
+                  x: startX + c * cellW,
+                  y: startY + r * cellH,
+                  w: cellW,
+                  h: cellH,
+                  fill: {
+                    enabled: true,
+                    color: isHead ? accent : r % 2 === 0 ? '#1E293B' : '#161E2E',
+                    opacity: 100,
+                    type: 'solid',
+                  },
+                  stroke: { enabled: true, color: '#334155', width: 1, style: 'solid', align: 'inside' },
+                }),
+                makeBaseObject({
+                  type: 'text',
+                  name: `Texto ${r + 1},${c + 1}`,
+                  groupId: gid,
+                  x: startX + c * cellW + 8,
+                  y: startY + r * cellH + 10,
+                  w: cellW - 16,
+                  h: 18,
+                  text: isHead ? `Coluna ${c + 1}` : `Dado ${r}.${c + 1}`,
+                  fontSize: 12,
+                  fontWeight: isHead ? '600' : '400',
+                  fill: { enabled: true, color: isHead ? '#FFFFFF' : '#CBD5E1', opacity: 100, type: 'solid' },
+                  ts: { size: 12, weight: isHead ? '600' : '400', align: 'left', font: prefs.defaultFont },
+                })
+              );
+            }
+          }
+          setPageObjects((prev) => [...prev, ...items], true);
+          setSelectedIds(items.map((o) => o.id));
+          showToast(`Tabela ${rows}×${cols} inserida`);
+        }}
+        onReplaceColor={(oldHex, newHex) => {
+          let changed = 0;
+          setPageObjects(
+            (prev) =>
+              prev.map((o) => {
+                const clone = deepClone(o);
+                let hit = false;
+                if (matchHex(clone.fill?.color, oldHex)) {
+                  clone.fill.color = newHex;
+                  hit = true;
+                }
+                if (matchHex(clone.stroke?.color, oldHex)) {
+                  clone.stroke.color = newHex;
+                  hit = true;
+                }
+                if (clone.src?.startsWith('data:image/svg+xml') && matchHex(clone.iconColor, oldHex)) {
+                  clone.src = recolorSvgDataUrl(clone.src, newHex, clone.iconStrokeWidth ?? 2, !!clone.iconFilled);
+                  clone.iconColor = newHex;
+                  hit = true;
+                }
+                if (hit) changed++;
+                return clone;
+              }),
+            true
+          );
+          showToast(changed ? `${changed} camada(s) atualizada(s)` : 'Nenhuma camada usava essa cor');
         }}
         onApplyTextColor={(hex) => {
           updateObjectsByIds(selectedIds, (o) => {

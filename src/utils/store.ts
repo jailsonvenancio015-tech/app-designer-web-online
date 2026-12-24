@@ -290,16 +290,94 @@ export const STYLE_PRESETS: Array<{
       { id: uid('fx'), type: 'halftone', enabled: true, color: '#FFFFFF', dotSize: 10, opacity: 18 },
     ],
   },
+  {
+    id: 'neumorphism',
+    name: 'Neumorfismo',
+    preview: 'linear-gradient(135deg,#E2E8F0,#94A3B8)',
+    effects: () => [
+      { id: uid('fx'), type: 'drop-shadow', enabled: true, x: 8, y: 8, blur: 18, spread: 0, color: '#000000', opacity: 32 },
+      { id: uid('fx'), type: 'inner-shadow', enabled: true, x: -4, y: -4, blur: 12, spread: 0, color: '#FFFFFF', opacity: 35 },
+    ],
+  },
+  {
+    id: 'gold-metal',
+    name: 'Ouro Metálico',
+    preview: 'linear-gradient(135deg,#FDE68A,#D97706,#78350F)',
+    effects: () => [
+      { id: uid('fx'), type: 'chrome', enabled: true, angle: 125, opacity: 68 },
+      { id: uid('fx'), type: 'bevel', enabled: true, angle: -45, depth: 5, opacity: 50 },
+    ],
+  },
+  {
+    id: 'sticker-white',
+    name: 'Sticker Branco',
+    preview: 'linear-gradient(135deg,#FFFFFF,#E2E8F0)',
+    effects: () => [
+      { id: uid('fx'), type: 'outline-glow', enabled: true, color: '#FFFFFF', blur: 0, spread: 4, opacity: 100 },
+      { id: uid('fx'), type: 'drop-shadow', enabled: true, x: 0, y: 8, blur: 18, spread: 0, color: '#000000', opacity: 35 },
+    ],
+  },
+  {
+    id: 'cyber-grid',
+    name: 'Cyber Grade',
+    preview: 'linear-gradient(135deg,#00F5D4,#0F172A)',
+    effects: () => [
+      { id: uid('fx'), type: 'neon-grid', enabled: true, color: '#00F5D4', scale: 20, opacity: 45 },
+      { id: uid('fx'), type: 'glow', enabled: true, color: '#00F5D4', blur: 22, spread: 2, opacity: 55 },
+    ],
+  },
+  {
+    id: 'spotlight-drama',
+    name: 'Holofote Drama',
+    preview: 'linear-gradient(135deg,#FFFFFF,#1E293B)',
+    effects: () => [
+      { id: uid('fx'), type: 'spotlight', enabled: true, color: '#FFFFFF', x: 50, y: 18, opacity: 65, spread: 58 },
+      { id: uid('fx'), type: 'vignette', enabled: true, color: '#000000', intensity: 55, spread: 30 },
+    ],
+  },
+  {
+    id: 'vintage-sepia',
+    name: 'Filme Sépia',
+    preview: 'linear-gradient(135deg,#D6B98C,#78350F)',
+    effects: () => [
+      { id: uid('fx'), type: 'sepia-film', enabled: true, intensity: 65, contrast: 112 },
+      { id: uid('fx'), type: 'grain', enabled: true, intensity: 28, scale: 1.4 },
+    ],
+  },
+  {
+    id: 'prism-edge',
+    name: 'Prismático',
+    preview: 'linear-gradient(135deg,#38BDF8,#A855F7,#EC4899)',
+    effects: () => [
+      { id: uid('fx'), type: 'prism-border', enabled: true, spread: 3, opacity: 92, speed: 5 },
+      { id: uid('fx'), type: 'reflection', enabled: true, angle: 130, opacity: 30 },
+    ],
+  },
+  {
+    id: 'liquid-chrome',
+    name: 'Cromo Líquido',
+    preview: 'linear-gradient(135deg,#CBD5E1,#334155,#F8FAFC)',
+    effects: () => [
+      { id: uid('fx'), type: 'chrome', enabled: true, angle: 140, opacity: 82 },
+      { id: uid('fx'), type: 'emboss', enabled: true, depth: 5, angle: 135, opacity: 60 },
+    ],
+  },
 ];
 
 export const FRAME_PRESETS: Array<{ label: string; category: string; w: number; h: number }> = [
   { label: 'Instagram Post', category: 'Social', w: 1080, h: 1080 },
   { label: 'Instagram Story', category: 'Social', w: 1080, h: 1920 },
+  { label: 'TikTok / Reels', category: 'Social', w: 1080, h: 1920 },
   { label: 'YouTube Thumb', category: 'Social', w: 1280, h: 720 },
+  { label: 'X / Twitter Post', category: 'Social', w: 1200, h: 675 },
   { label: 'LinkedIn Banner', category: 'Social', w: 1584, h: 396 },
   { label: 'Slide 16:9', category: 'Apresentação', w: 1280, h: 720 },
   { label: 'Desktop 1440', category: 'Web', w: 1440, h: 900 },
+  { label: 'Hero 1920', category: 'Web', w: 1920, h: 1080 },
+  { label: 'Tablet iPad', category: 'Tablet', w: 834, h: 1194 },
   { label: 'iPhone 16 Pro', category: 'Mobile', w: 393, h: 852 },
+  { label: 'Favicon / Ícone', category: 'App', w: 512, h: 512 },
+  { label: 'Square 1080', category: 'Social', w: 1080, h: 1080 },
   { label: 'A4 Impressão', category: 'Print', w: 595, h: 842 },
   { label: 'Cartão Visita', category: 'Print', w: 350, h: 200 },
 ];
@@ -311,6 +389,12 @@ export const COLOR_PALETTES: Array<{ name: string; colors: string[] }> = [
   { name: 'Oceano Profundo', colors: ['#082F49', '#0369A1', '#0EA5E9', '#7DD3FC', '#E0F2FE'] },
   { name: 'Pastel Estúdio', colors: ['#FECDD3', '#DDD6FE', '#BFDBFE', '#A7F3D0', '#FEF08A'] },
   { name: 'Sunset Pop', colors: ['#4C1D95', '#BE185D', '#F43F5E', '#FB923C', '#FDE047'] },
+  { name: 'Minimalista', colors: ['#09090B', '#27272A', '#71717A', '#E4E4E7', '#FAFAFA'] },
+  { name: 'Fintech Dark', colors: ['#0B0F19', '#111827', '#10B981', '#38BDF8', '#F8FAFC'] },
+  { name: 'Botânica', colors: ['#14532D', '#15803D', '#4ADE80', '#DCFCE7', '#FEFCE8'] },
+  { name: 'Retro 80s', colors: ['#1A1423', '#684756', '#FF3366', '#2EC4B6', '#FFBF69'] },
+  { name: 'Café & Creme', colors: ['#2C1810', '#6F4E37', '#A67B5B', '#D2B48C', '#F5EBDC'] },
+  { name: 'Ártico', colors: ['#0F172A', '#334155', '#64748B', '#CBD5E1', '#F0F9FF'] },
 ];
 
 export const GRADIENT_PRESETS: Array<{ name: string; c1: string; c2: string; angle: number }> = [
@@ -320,6 +404,12 @@ export const GRADIENT_PRESETS: Array<{ name: string; c1: string; c2: string; ang
   { name: 'Esmeralda', c1: '#10B981', c2: '#06B6D4', angle: 135 },
   { name: 'Ouro', c1: '#F59E0B', c2: '#EF4444', angle: 135 },
   { name: 'Noite', c1: '#0F172A', c2: '#334155', angle: 160 },
+  { name: 'Pôr do Sol', c1: '#F97316', c2: '#EC4899', angle: 135 },
+  { name: 'Lavanda', c1: '#C084FC', c2: '#6366F1', angle: 135 },
+  { name: 'Menta', c1: '#6EE7B7', c2: '#3B82F6', angle: 135 },
+  { name: 'Rubi', c1: '#F43F5E', c2: '#881337', angle: 145 },
+  { name: 'Oceano', c1: '#0EA5E9', c2: '#1E3A8A', angle: 145 },
+  { name: 'Champanhe', c1: '#FEF3C7', c2: '#F59E0B', angle: 135 },
 ];
 
 export const PHOTO_FILTER_PRESETS: Array<{
@@ -332,6 +422,12 @@ export const PHOTO_FILTER_PRESETS: Array<{
   { name: 'Ciberpunk', adj: { brightness: 108, contrast: 128, saturate: 185, hueRotate: 24, grayscale: 0, sepia: 0, invert: 0, vignette: 18 } },
   { name: 'Quente', adj: { brightness: 106, contrast: 112, saturate: 125, hueRotate: -12, grayscale: 0, sepia: 18, invert: 0, vignette: 10 } },
   { name: 'Frio', adj: { brightness: 102, contrast: 114, saturate: 95, hueRotate: 195, grayscale: 0, sepia: 0, invert: 0, vignette: 14 } },
+  { name: 'Cinema', adj: { brightness: 96, contrast: 124, saturate: 90, hueRotate: -6, grayscale: 0, sepia: 16, invert: 0, vignette: 32 } },
+  { name: 'Drama', adj: { brightness: 92, contrast: 152, saturate: 78, hueRotate: 0, grayscale: 15, sepia: 0, invert: 0, vignette: 40 } },
+  { name: 'Fade', adj: { brightness: 112, contrast: 84, saturate: 82, hueRotate: 0, grayscale: 0, sepia: 8, invert: 0, vignette: 0 } },
+  { name: 'Sépia Ouro', adj: { brightness: 104, contrast: 118, saturate: 110, hueRotate: -10, grayscale: 0, sepia: 72, invert: 0, vignette: 22 } },
+  { name: 'Noir', adj: { brightness: 88, contrast: 165, saturate: 0, hueRotate: 0, grayscale: 100, sepia: 0, invert: 0, vignette: 45 } },
+  { name: 'Solar', adj: { brightness: 116, contrast: 120, saturate: 150, hueRotate: 10, grayscale: 0, sepia: 12, invert: 0, vignette: 0 } },
 ];
 
 export function makeBaseObject(overrides: Partial<CanvasObject> & Pick<CanvasObject, 'type' | 'name'>): CanvasObject {

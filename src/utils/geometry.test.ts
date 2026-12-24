@@ -24,7 +24,16 @@ import {
   simplifyPolyline,
   snapPointAngle45,
 } from './geometry';
-import { EFFECT_LABELS, GLASS_PRESETS, makeBaseObject } from './store';
+import {
+  COLOR_PALETTES,
+  EFFECT_LABELS,
+  FRAME_PRESETS,
+  GLASS_PRESETS,
+  GRADIENT_PRESETS,
+  makeBaseObject,
+  PHOTO_FILTER_PRESETS,
+  STYLE_PRESETS,
+} from './store';
 import { filterFonts, findFontMeta, FONT_CATALOG } from './fonts';
 import { UI_KIT_PRESETS } from './uiKit';
 import { filterIcons, ICON_CATEGORIES, recolorSvgDataUrl, TOTAL_ICONS_COUNT } from './iconCatalog';
@@ -36,11 +45,13 @@ import {
 } from './home';
 import {
   buildBlobSvg,
+  buildCode39Svg,
   buildPatternSvg,
   buildShadeScale,
   buildStarburstSvg,
   buildTypeScale,
   buildWaveSvg,
+  matchHex,
 } from './generators';
 
 test('clamp constrains values to range', () => {
@@ -365,4 +376,20 @@ test('SVG and design-system generators produce valid SVG data URLs and scales', 
   const typeScale = buildTypeScale(16, 1.25);
   assert.equal(typeScale.length, 6);
   assert.ok(typeScale[0].size > typeScale[5].size);
+});
+
+test('buildCode39Svg generates valid barcode bars, matchHex compares case-insensitively, and preset catalogs expanded', () => {
+  const bc = buildCode39Svg({ text: 'forma-2025', color: '#111827', bg: '#FFFFFF' });
+  assert.equal(bc.encoded, '*FORMA-2025*');
+  assert.ok(bc.svg.includes('<rect') && bc.svg.includes('FORMA-2025'));
+  assert.ok(bc.dataUrl.startsWith('data:image/svg+xml'));
+
+  assert.equal(matchHex('#0df', '#00DDFF'), true);
+  assert.equal(matchHex('#111111', '#222222'), false);
+
+  assert.ok(STYLE_PRESETS.length >= 16);
+  assert.ok(FRAME_PRESETS.length >= 15);
+  assert.ok(COLOR_PALETTES.length >= 12);
+  assert.ok(GRADIENT_PRESETS.length >= 12);
+  assert.ok(PHOTO_FILTER_PRESETS.length >= 12);
 });
