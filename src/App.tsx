@@ -63,6 +63,8 @@ import { PresentModal } from './components/PresentModal';
 import { CropModal } from './components/CropModal';
 import { ShortcutsModal } from './components/ShortcutsModal';
 import { EditorMenuBar, type MenuGroup } from './components/EditorMenuBar';
+import { DesignGeneratorsModal, type GeneratorTab } from './components/DesignGeneratorsModal';
+import { MAX_PINNED_PROJECTS, togglePinProject } from './utils/home';
 
 function deepClone<T>(val: T): T {
   return JSON.parse(JSON.stringify(val)) as T;
@@ -87,6 +89,8 @@ export default function App() {
   const sourceFileCount = useMemo(() => getBundledSourceCount(), []);
   const [leftTab, setLeftTab] = useState<LeftTab>('file');
   const [rightTab, setRightTab] = useState<RightTab>('design');
+  const [generatorsOpen, setGeneratorsOpen] = useState(false);
+  const [generatorsTab, setGeneratorsTab] = useState<GeneratorTab>('wave');
 
   const [activeTool, setActiveTool] = useState<ToolType>('select');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -1124,6 +1128,14 @@ export default function App() {
         <HomeView
           projects={workspace.projects}
           activeProjectId={activeProject?.id || null}
+          displayName={prefs.homeDisplayName || 'Forma Studio'}
+          viewMode={prefs.homeViewMode || 'grid'}
+          sortBy={prefs.homeSortBy || 'updated'}
+          showTemplates={prefs.homeShowTemplates !== false}
+          onChangeDisplayName={(name) => setPrefs((p) => ({ ...p, homeDisplayName: name }))}
+          onChangeViewMode={(mode) => setPrefs((p) => ({ ...p, homeViewMode: mode }))}
+          onChangeSortBy={(sort) => setPrefs((p) => ({ ...p, homeSortBy: sort }))}
+          onChangeShowTemplates={(show) => setPrefs((p) => ({ ...p, homeShowTemplates: show }))}
           onOpenProject={(id) => {
             setWorkspace((ws) => ({ ...ws, activeProjectId: id }));
             setSelectedIds([]);
@@ -1160,6 +1172,18 @@ export default function App() {
               projects: ws.projects.map((p) => (p.id === id ? { ...p, favorite: !p.favorite } : p)),
             }))
           }
+          onTogglePin={(id) => {
+            setWorkspace((ws) => {
+              const res = togglePinProject(ws.projects, id);
+              if (res.status === 'limit') {
+                showToast(`Limite de ${MAX_PINNED_PROJECTS} projetos fixados atingido`);
+                return ws;
+              }
+              if (res.status === 'pinned') showToast('Projeto fixado no acesso rápido');
+              if (res.status === 'unpinned') showToast('Projeto desafixado');
+              return { ...ws, projects: res.projects };
+            });
+          }}
           onDuplicate={(id) => {
             const src = workspace.projects.find((p) => p.id === id);
             if (!src) return;
@@ -1167,6 +1191,8 @@ export default function App() {
               ...deepClone(src),
               id: uid('proj'),
               name: `${src.name} (Cópia)`,
+              pinned: false,
+              pinnedAt: undefined,
               updatedAt: Date.now(),
             };
             setWorkspace((ws) => ({ ...ws, projects: [copy, ...ws.projects] }));
@@ -1175,7 +1201,7 @@ export default function App() {
           onTrash={(id) =>
             setWorkspace((ws) => ({
               ...ws,
-              projects: ws.projects.map((p) => (p.id === id ? { ...p, trashed: true } : p)),
+              projects: ws.projects.map((p) => (p.id === id ? { ...p, trashed: true, pinned: false, pinnedAt: undefined } : p)),
             }))
           }
           onRestore={(id) =>
@@ -1190,12 +1216,13 @@ export default function App() {
               projects: ws.projects.filter((p) => p.id !== id),
             }))
           }
-          onRename={(id, name) =>
+          onRename={(id, name) => {
             setWorkspace((ws) => ({
               ...ws,
               projects: ws.projects.map((p) => (p.id === id ? { ...p, name, updatedAt: Date.now() } : p)),
-            }))
-          }
+            }));
+            showToast('Projeto renomeado');
+          }}
           onOpenSettings={() => setSettingsOpen(true)}
           onBackToEditor={() => setView('editor')}
         />
@@ -1824,6 +1851,10 @@ export default function App() {
                   setUiHidden(false);
                   setLeftTab('icons');
                 }}
+                onOpenGenerators={(tab) => {
+                  setGeneratorsTab(tab || 'wave');
+                  setGeneratorsOpen(true);
+                }}
                 onCenterInCanvas={() => {
                   if (!selectedObjects.length) return;
                   const b = getBounds(selectedObjects);
@@ -2044,6 +2075,109 @@ export default function App() {
         open={paletteOpen}
         commands={commands}
         onClose={() => setPaletteOpen(false)}
+      />
+
+      <DesignGeneratorsModal
+        open={generatorsOpen}
+        initialTab={generatorsTab}
+        defaultAccent={prefs.accent}
+        selectedColor={selectedObjects[0]?.fill?.color}
+        hasSelection={selectedObjects.length > 0}
+        onClose={() => setGeneratorsOpen(false)}
+        onInsertSvgLayer={(name, dataUrl, w, h, color) => {
+          const cx = Math.round((window.innerWidth * 0.5 - panX) / Math.max(0.2, zoom) - w / 2);
+          const cy = Math.round((window.innerHeight * 0.5 - panY) / Math.max(0.2, zoom) - h / 2);
+          addObject(
+            makeBaseObject({
+              type: 'rect',
+              name,
+              x: cx,
+              y: cy,
+              w,
+              h,
+              radius: 0,
+              fill: { enabled: false, color, opacity: 100, type: 'solid' },
+              stroke: { enabled: false, color, width: 1, style: 'solid', align: 'inside' },
+              src: dataUrl,
+              fit: 'contain',
+            })
+          );
+          showToast(`${name} inserido`);
+        }}
+        onInsertShadeScale={(baseHex, shades) => {
+          const gid = uid('grp');
+          const startX = Math.round((window.innerWidth * 0.5 - panX) / Math.max(0.2, zoom) - 310);
+          const startY = Math.round((window.innerHeight * 0.5 - panY) / Math.max(0.2, zoom) - 42);
+          const items: CanvasObject[] = [];
+          shades.forEach((s, i) => {
+            items.push(
+              makeBaseObject({
+                type: 'rect',
+                name: `Tom ${s.step} (${s.hex})`,
+                groupId: gid,
+                x: startX + i * 62,
+                y: startY,
+                w: 56,
+                h: 64,
+                radius: 8,
+                fill: { enabled: true, color: s.hex, opacity: 100, type: 'solid' },
+                stroke: { enabled: false, color: '#000000', width: 1, style: 'solid', align: 'inside' },
+              })
+            );
+            items.push(
+              makeBaseObject({
+                type: 'text',
+                name: `Hex ${s.step}`,
+                groupId: gid,
+                x: startX + i * 62,
+                y: startY + 68,
+                w: 56,
+                h: 18,
+                text: `${s.step}`,
+                fontSize: 11,
+                fontWeight: '600',
+                fill: { enabled: true, color: '#E2E8F0', opacity: 100, type: 'solid' },
+                ts: { size: 11, weight: '600', align: 'center', font: prefs.defaultFont },
+              })
+            );
+          });
+          setPageObjects((prev) => [...prev, ...items], true);
+          setSelectedIds(items.map((o) => o.id));
+          showToast(`Escala ${baseHex} inserida`);
+        }}
+        onInsertTypeScale={(steps) => {
+          const gid = uid('grp');
+          const startX = Math.round((window.innerWidth * 0.5 - panX) / Math.max(0.2, zoom) - 220);
+          let cursorY = Math.round((window.innerHeight * 0.5 - panY) / Math.max(0.2, zoom) - 160);
+          const items: CanvasObject[] = steps.map((s) => {
+            const h = Math.max(22, Math.round(s.size * 1.3));
+            const obj = makeBaseObject({
+              type: 'text',
+              name: `${s.label} (${s.size}px)`,
+              groupId: gid,
+              x: startX,
+              y: cursorY,
+              w: 440,
+              h,
+              text: `${s.label} — ${s.sample}`,
+              fontSize: s.size,
+              fontWeight: s.weight,
+              fill: { enabled: true, color: '#F8FAFC', opacity: 100, type: 'solid' },
+              ts: { size: s.size, weight: s.weight, lh: 125, font: prefs.defaultFont },
+            });
+            cursorY += h + 10;
+            return obj;
+          });
+          setPageObjects((prev) => [...prev, ...items], true);
+          setSelectedIds(items.map((o) => o.id));
+          showToast('Escala tipográfica inserida');
+        }}
+        onApplyTextColor={(hex) => {
+          updateObjectsByIds(selectedIds, (o) => {
+            o.fill = { ...o.fill, enabled: true, color: hex };
+          });
+          showToast(`Cor ${hex} aplicada`);
+        }}
       />
 
       {activeProject && (

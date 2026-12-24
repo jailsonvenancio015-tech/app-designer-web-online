@@ -345,6 +345,8 @@ export interface ProjectItem {
   name: string;
   kind: 'design' | 'figjam';
   favorite: boolean;
+  pinned?: boolean;
+  pinnedAt?: number;
   trashed: boolean;
   folder?: string;
   updatedAt: number;
@@ -375,6 +377,10 @@ export interface PlatformPrefs {
   showSmartDistances: boolean;
   highQualityGlassWhileDragging: boolean;
   defaultFont: string;
+  homeDisplayName?: string;
+  homeViewMode?: 'grid' | 'list';
+  homeSortBy?: 'updated' | 'name' | 'layers';
+  homeShowTemplates?: boolean;
 }
 
 export type HomeFilter = 'recent' | 'drafts' | 'projects' | 'favorites' | 'templates' | 'trash';

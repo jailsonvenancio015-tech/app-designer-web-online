@@ -28,6 +28,7 @@ import {
   type ColorHarmonyMode,
 } from '../utils/geometry';
 import { recolorSvgDataUrl, TOTAL_ICONS_COUNT } from '../utils/iconCatalog';
+import type { GeneratorTab } from './DesignGeneratorsModal';
 
 interface DesignToolsSectionProps {
   obj: CanvasObject | null;
@@ -35,6 +36,7 @@ interface DesignToolsSectionProps {
   activeTool?: ToolType;
   onSelectTool?: (tool: ToolType) => void;
   onOpenIconsTab?: () => void;
+  onOpenGenerators?: (tab?: GeneratorTab) => void;
   onUpdateObjects: (ids: string[], updater: (o: CanvasObject) => void, commitHistory?: boolean) => void;
   selIds: string[];
   onCenterInCanvas?: () => void;
@@ -70,6 +72,7 @@ export const DesignToolsSection: React.FC<DesignToolsSectionProps> = ({
   activeTool,
   onSelectTool,
   onOpenIconsTab,
+  onOpenGenerators,
   onUpdateObjects,
   selIds,
   onCenterInCanvas,
@@ -159,6 +162,36 @@ export const DesignToolsSection: React.FC<DesignToolsSectionProps> = ({
             <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
             Abrir {TOTAL_ICONS_COUNT.toLocaleString('pt-BR')} Ícones Vetoriais
           </button>
+        )}
+
+        {onOpenGenerators && (
+          <div className="space-y-1.5 pt-0.5">
+            <button
+              type="button"
+              onClick={() => onOpenGenerators('wave')}
+              className="w-full h-7 rounded-md bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[var(--text)] text-[11px] font-semibold flex items-center justify-center gap-1.5 border border-[var(--border-subtle)] transition-colors"
+            >
+              <Sparkles className="w-3.5 h-3.5 opacity-80" />
+              Geradores SVG e WCAG
+            </button>
+            <div className="grid grid-cols-4 gap-1">
+              {([
+                ['wave', 'Ondas'],
+                ['blob', 'Bolhas'],
+                ['pattern', 'Padrões'],
+                ['contrast', 'WCAG'],
+              ] as Array<[GeneratorTab, string]>).map(([gt, label]) => (
+                <button
+                  key={gt}
+                  type="button"
+                  onClick={() => onOpenGenerators(gt)}
+                  className="h-6 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[9.5px] font-medium text-[var(--text-sec)] hover:text-[var(--text)]"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
       </section>
 
@@ -284,7 +317,7 @@ export const DesignToolsSection: React.FC<DesignToolsSectionProps> = ({
                 });
                 onCopyFeedback('Efeitos limpos');
               }}
-              className="h-7 rounded bg-[var(--bg-input)] hover:bg-red-500/20 hover:text-red-300 text-[10px] col-span-2"
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-red-500/20 hover:text-red-300 text-[10px] col-span-4"
             >
               Limpar efeitos
             </button>

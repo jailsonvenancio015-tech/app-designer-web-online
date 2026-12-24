@@ -73,6 +73,7 @@ import {
 import { ColorPickerPopover } from './ColorPickerPopover';
 import { FontPickerPopover } from './FontPickerPopover';
 import { DesignToolsSection } from './DesignToolsSection';
+import type { GeneratorTab } from './DesignGeneratorsModal';
 
 interface RightInspectorProps {
   tab: RightTab;
@@ -105,6 +106,7 @@ interface RightInspectorProps {
   activeTool?: ToolType;
   onSelectTool?: (tool: ToolType) => void;
   onOpenIconsTab?: () => void;
+  onOpenGenerators?: (tab?: GeneratorTab) => void;
   onCenterInCanvas?: () => void;
   onFitToFrame?: () => void;
   onDuplicateRadial?: () => void;
@@ -222,6 +224,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   activeTool,
   onSelectTool,
   onOpenIconsTab,
+  onOpenGenerators,
   onCenterInCanvas,
   onFitToFrame,
   onDuplicateRadial,
@@ -367,6 +370,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 activeTool={activeTool}
                 onSelectTool={onSelectTool}
                 onOpenIconsTab={onOpenIconsTab}
+                onOpenGenerators={onOpenGenerators}
                 onUpdateObjects={onUpdateObjects}
                 selIds={selIds}
                 onCopyFeedback={onCopyFeedback}
@@ -2114,6 +2118,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 activeTool={activeTool}
                 onSelectTool={onSelectTool}
                 onOpenIconsTab={onOpenIconsTab}
+                onOpenGenerators={onOpenGenerators}
                 onUpdateObjects={onUpdateObjects}
                 selIds={selIds}
                 onCenterInCanvas={onCenterInCanvas}

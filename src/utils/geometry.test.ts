@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { ProjectItem } from '../types/editor';
 import {
   applyAlignment,
   applyAutoLayoutToChildren,
@@ -27,6 +28,20 @@ import { EFFECT_LABELS, GLASS_PRESETS, makeBaseObject } from './store';
 import { filterFonts, findFontMeta, FONT_CATALOG } from './fonts';
 import { UI_KIT_PRESETS } from './uiKit';
 import { filterIcons, ICON_CATEGORIES, recolorSvgDataUrl, TOTAL_ICONS_COUNT } from './iconCatalog';
+import {
+  filterAndSortProjects,
+  getPinnedProjects,
+  MAX_PINNED_PROJECTS,
+  togglePinProject,
+} from './home';
+import {
+  buildBlobSvg,
+  buildPatternSvg,
+  buildShadeScale,
+  buildStarburstSvg,
+  buildTypeScale,
+  buildWaveSvg,
+} from './generators';
 
 test('clamp constrains values to range', () => {
   assert.equal(clamp(5, 0, 10), 5);
@@ -290,4 +305,64 @@ test('generateColorHarmony returns 5 valid hex colors for every harmony mode', (
     assert.equal(colors.length, 5);
     assert.ok(colors.every((c) => /^#[0-9A-F]{6}$/.test(c)));
   }
+});
+
+test('togglePinProject enforces max 6 pinned projects and getPinnedProjects excludes trashed', () => {
+  let list: ProjectItem[] = Array.from({ length: 8 }, (_, i) => ({
+    id: `p${i}`,
+    name: `Projeto ${i}`,
+    kind: 'design',
+    favorite: i % 2 === 0,
+    trashed: false,
+    updatedAt: 1000 + i * 10,
+    activePageId: 'pg1',
+    pages: [{ id: 'pg1', name: 'P1', objects: [] }],
+  }));
+
+  for (let i = 0; i < MAX_PINNED_PROJECTS; i++) {
+    const res = togglePinProject(list, `p${i}`);
+    assert.equal(res.status, 'pinned');
+    list = res.projects;
+  }
+  assert.equal(getPinnedProjects(list).length, 6);
+
+  // 7th pin must hit limit
+  const blocked = togglePinProject(list, 'p6');
+  assert.equal(blocked.status, 'limit');
+  assert.equal(getPinnedProjects(blocked.projects).length, 6);
+
+  // Unpin one and pin p6 succeeds
+  const unpinned = togglePinProject(list, 'p2');
+  assert.equal(unpinned.status, 'unpinned');
+  const seventh = togglePinProject(unpinned.projects, 'p6');
+  assert.equal(seventh.status, 'pinned');
+  assert.equal(getPinnedProjects(seventh.projects).length, 6);
+
+  // Sorting by name & filtering works
+  const byName = filterAndSortProjects(seventh.projects, 'recent', '', 'name');
+  assert.equal(byName[0].name, 'Projeto 0');
+});
+
+test('SVG and design-system generators produce valid SVG data URLs and scales', () => {
+  const wave = buildWaveSvg({ color: '#0D99FF', layers: 3, amplitude: 30, frequency: 2 });
+  assert.ok(wave.svg.startsWith('<svg') && wave.svg.includes('<path'));
+  assert.ok(wave.dataUrl.startsWith('data:image/svg+xml'));
+
+  const blob = buildBlobSvg({ color: '#7C3AED', color2: '#0D99FF', seed: 7, points: 8 });
+  assert.ok(blob.svg.includes('<linearGradient') && blob.svg.includes('<path'));
+
+  const pattern = buildPatternSvg({ kind: 'hex', color: '#10B981', spacing: 24 });
+  assert.ok(pattern.svg.includes('<pattern'));
+
+  const radar = buildStarburstSvg({ mode: 'radar', color: '#F59E0B', count: 10 });
+  assert.ok(radar.svg.includes('<circle'));
+
+  const shades = buildShadeScale('#0D99FF');
+  assert.equal(shades.length, 10);
+  assert.equal(shades[0].step, 50);
+  assert.equal(shades[9].step, 900);
+
+  const typeScale = buildTypeScale(16, 1.25);
+  assert.equal(typeScale.length, 6);
+  assert.ok(typeScale[0].size > typeScale[5].size);
 });

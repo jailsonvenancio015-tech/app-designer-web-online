@@ -62,6 +62,10 @@ export const DEFAULT_PREFS: PlatformPrefs = {
   showSmartDistances: true,
   highQualityGlassWhileDragging: false,
   defaultFont: 'Plus Jakarta Sans, sans-serif',
+  homeDisplayName: 'Forma Studio',
+  homeViewMode: 'grid',
+  homeSortBy: 'updated',
+  homeShowTemplates: true,
 };
 
 export function createDefaultEffect(type: EffectType): EffectItem {
