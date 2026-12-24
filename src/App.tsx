@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type {
   CanvasObject,
+  LeftTab,
   PlatformPrefs,
   ProjectItem,
   RightTab,
@@ -84,6 +85,7 @@ export default function App() {
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [uiHidden, setUiHidden] = useState(false);
   const sourceFileCount = useMemo(() => getBundledSourceCount(), []);
+  const [leftTab, setLeftTab] = useState<LeftTab>('file');
   const [rightTab, setRightTab] = useState<RightTab>('design');
 
   const [activeTool, setActiveTool] = useState<ToolType>('select');
@@ -1568,6 +1570,33 @@ export default function App() {
                   );
                   showToast(`Prancheta ${label} inserida`);
                 }}
+                activeTab={leftTab}
+                onChangeTab={setLeftTab}
+                defaultAccent={prefs.accent}
+                onInsertIcon={({ name, dataUrl, size, color, strokeWidth, filled }) => {
+                  const centerX = Math.round((window.innerWidth * 0.5 - panX) / Math.max(0.2, zoom) - size / 2);
+                  const centerY = Math.round((window.innerHeight * 0.5 - panY) / Math.max(0.2, zoom) - size / 2);
+                  addObject(
+                    makeBaseObject({
+                      type: 'rect',
+                      name: `Ícone ${name}`,
+                      x: centerX,
+                      y: centerY,
+                      w: size,
+                      h: size,
+                      radius: 0,
+                      fill: { enabled: false, color, opacity: 100, type: 'solid' },
+                      stroke: { enabled: false, color, width: 1, style: 'solid', align: 'inside' },
+                      src: dataUrl,
+                      fit: 'contain',
+                      iconName: name,
+                      iconColor: color,
+                      iconStrokeWidth: strokeWidth,
+                      iconFilled: filled,
+                    })
+                  );
+                  showToast(`Ícone ${name} inserido`);
+                }}
               />
             )}
 
@@ -1786,6 +1815,83 @@ export default function App() {
                     o.stroke.color = tmp;
                   })
                 }
+                activeTool={activeTool}
+                onSelectTool={(tool) => {
+                  setFormatPainterArmed(false);
+                  setActiveTool(tool);
+                }}
+                onOpenIconsTab={() => {
+                  setUiHidden(false);
+                  setLeftTab('icons');
+                }}
+                onCenterInCanvas={() => {
+                  if (!selectedObjects.length) return;
+                  const b = getBounds(selectedObjects);
+                  const cx = (window.innerWidth * 0.5 - panX) / Math.max(0.2, zoom);
+                  const cy = (window.innerHeight * 0.5 - panY) / Math.max(0.2, zoom);
+                  const dx = Math.round(cx - (b.x + b.w / 2));
+                  const dy = Math.round(cy - (b.y + b.h / 2));
+                  updateObjectsByIds(selectedIds, (o) => {
+                    if (o.locked) return;
+                    o.x += dx;
+                    o.y += dy;
+                  });
+                  showToast('Centralizado no canvas');
+                }}
+                onFitToFrame={() => {
+                  const first = selectedObjects[0];
+                  if (!first) return;
+                  const cx = first.x + first.w / 2;
+                  const cy = first.y + first.h / 2;
+                  const parent = objects
+                    .slice()
+                    .reverse()
+                    .find(
+                      (f) =>
+                        f.id !== first.id &&
+                        (f.type === 'frame' || f.type === 'section') &&
+                        cx >= f.x &&
+                        cx <= f.x + f.w &&
+                        cy >= f.y &&
+                        cy <= f.y + f.h
+                    );
+                  if (!parent) {
+                    showToast('Coloque a camada dentro de um frame');
+                    return;
+                  }
+                  updateObjectsByIds([first.id], (o) => {
+                    o.x = parent.x;
+                    o.y = parent.y;
+                    o.w = parent.w;
+                    o.h = parent.h;
+                  });
+                  showToast(`Ajustado a ${parent.name}`);
+                }}
+                onDuplicateRadial={() => {
+                  if (!selectedObjects.length) return;
+                  const b = getBounds(selectedObjects);
+                  const radius = Math.max(80, Math.round(Math.max(b.w, b.h) * 1.15));
+                  const originX = b.x + b.w / 2;
+                  const originY = b.y + b.h / 2;
+                  const extras: CanvasObject[] = [];
+                  for (let i = 1; i < 6; i++) {
+                    const ang = (i * Math.PI * 2) / 6;
+                    const ox = Math.cos(ang) * radius;
+                    const oy = Math.sin(ang) * radius;
+                    selectedObjects.forEach((o) => {
+                      extras.push({
+                        ...deepClone(o),
+                        id: uid('obj'),
+                        groupId: undefined,
+                        x: Math.round(originX + ox - b.w / 2 + (o.x - b.x)),
+                        y: Math.round(originY + oy - b.h / 2 + (o.y - b.y)),
+                        rotation: ((o.rotation || 0) + i * 60) % 360,
+                      });
+                    });
+                  }
+                  setPageObjects((prev) => [...prev, ...extras], true);
+                  showToast('Duplicação radial 6× criada');
+                }}
                 onExportSVG={() => {
                   exportObjectsToSVG(
                     selectedObjects.length ? selectedObjects : objects,

@@ -44,6 +44,7 @@ import type {
   RightTab,
   ShaderPalette,
   TexturePattern,
+  ToolType,
 } from '../types/editor';
 import {
   buildFillBackground,
@@ -71,6 +72,7 @@ import {
 } from '../utils/store';
 import { ColorPickerPopover } from './ColorPickerPopover';
 import { FontPickerPopover } from './FontPickerPopover';
+import { DesignToolsSection } from './DesignToolsSection';
 
 interface RightInspectorProps {
   tab: RightTab;
@@ -100,6 +102,12 @@ interface RightInspectorProps {
   hasCopiedStyle?: boolean;
   onPickImageForFill: () => void;
   onCopyFeedback: (msg: string) => void;
+  activeTool?: ToolType;
+  onSelectTool?: (tool: ToolType) => void;
+  onOpenIconsTab?: () => void;
+  onCenterInCanvas?: () => void;
+  onFitToFrame?: () => void;
+  onDuplicateRadial?: () => void;
 }
 
 const BLEND_MODES: BlendMode[] = [
@@ -211,6 +219,12 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   hasCopiedStyle = false,
   onPickImageForFill,
   onCopyFeedback,
+  activeTool,
+  onSelectTool,
+  onOpenIconsTab,
+  onCenterInCanvas,
+  onFitToFrame,
+  onDuplicateRadial,
 }) => {
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const [boolMenuOpen, setBoolMenuOpen] = useState(false);
@@ -340,12 +354,24 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
       {tab === 'design' && (
         <div className="flex-1 overflow-y-auto divide-y divide-[var(--border-subtle)]">
           {!obj ? (
-            <div className="p-6 text-center space-y-2">
-              <p className="text-[13px] font-medium text-[var(--text)]">Nenhuma camada selecionada</p>
-              <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                Clique em um objeto no canvas ou selecione uma ferramenta na barra inferior para criar.
-              </p>
-            </div>
+            <>
+              <div className="p-4 text-center space-y-1.5">
+                <p className="text-[12px] font-semibold text-[var(--text)]">Nenhuma camada selecionada</p>
+                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
+                  Use as ferramentas abaixo ou clique em uma camada para personalizar.
+                </p>
+              </div>
+              <DesignToolsSection
+                obj={null}
+                selectedCount={0}
+                activeTool={activeTool}
+                onSelectTool={onSelectTool}
+                onOpenIconsTab={onOpenIconsTab}
+                onUpdateObjects={onUpdateObjects}
+                selIds={selIds}
+                onCopyFeedback={onCopyFeedback}
+              />
+            </>
           ) : (
             <>
               {/* Group / Mask / Booleans */}
@@ -2081,6 +2107,22 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   </button>
                 </div>
               </section>
+
+              <DesignToolsSection
+                obj={obj}
+                selectedCount={selectedObjects.length}
+                activeTool={activeTool}
+                onSelectTool={onSelectTool}
+                onOpenIconsTab={onOpenIconsTab}
+                onUpdateObjects={onUpdateObjects}
+                selIds={selIds}
+                onCenterInCanvas={onCenterInCanvas}
+                onFitToFrame={onFitToFrame}
+                onSwapColors={onSwapColors}
+                onDuplicateGrid={onDuplicateGrid}
+                onDuplicateRadial={onDuplicateRadial}
+                onCopyFeedback={onCopyFeedback}
+              />
             </>
           )}
         </div>

@@ -14,6 +14,7 @@ import {
   computeSmartSnap,
   contrastRatio,
   findNearestSegmentIndex,
+  generateColorHarmony,
   getBounds,
   hexToHsv,
   hsvToHex,
@@ -25,6 +26,7 @@ import {
 import { EFFECT_LABELS, GLASS_PRESETS, makeBaseObject } from './store';
 import { filterFonts, findFontMeta, FONT_CATALOG } from './fonts';
 import { UI_KIT_PRESETS } from './uiKit';
+import { filterIcons, ICON_CATEGORIES, recolorSvgDataUrl, TOTAL_ICONS_COUNT } from './iconCatalog';
 
 test('clamp constrains values to range', () => {
   assert.equal(clamp(5, 0, 10), 5);
@@ -258,5 +260,34 @@ test('UI_KIT_PRESETS provides 8 editable multi-layer components', () => {
     const objs = kit.build(100, 100, '#0D99FF');
     assert.ok(objs.length >= 2);
     assert.ok(objs.every((o) => !!o.groupId && o.id.length > 0));
+  }
+});
+
+test('ICON_CATALOG exposes 1500+ offline vector icons with PT/EN search and recolor', () => {
+  assert.ok(TOTAL_ICONS_COUNT >= 1500);
+  assert.equal(ICON_CATEGORIES.length, 12);
+
+  const hearts = filterIcons('coração', 'all');
+  assert.ok(hearts.some((i) => i.name === 'Heart'));
+
+  const arrows = filterIcons('', 'arrows');
+  assert.ok(arrows.length >= 20);
+  assert.ok(arrows.every((i) => i.category === 'arrows'));
+
+  const svgUrl = `data:image/svg+xml;utf8,${encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000000" stroke-width="2"><path d="M5 12h14"/></svg>'
+  )}`;
+  const recolored = decodeURIComponent(recolorSvgDataUrl(svgUrl, '#FF0088', 3, true));
+  assert.ok(recolored.includes('stroke="#FF0088"'));
+  assert.ok(recolored.includes('fill="#FF0088"'));
+  assert.ok(recolored.includes('stroke-width="3"'));
+});
+
+test('generateColorHarmony returns 5 valid hex colors for every harmony mode', () => {
+  const modes = ['complementary', 'analogous', 'triadic', 'split', 'monochrome'] as const;
+  for (const mode of modes) {
+    const colors = generateColorHarmony('#0D99FF', mode);
+    assert.equal(colors.length, 5);
+    assert.ok(colors.every((c) => /^#[0-9A-F]{6}$/.test(c)));
   }
 });

@@ -1,0 +1,669 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Brush,
+  Circle,
+  Eraser,
+  FlipHorizontal2,
+  FlipVertical2,
+  Grid3x3,
+  Highlighter,
+  Maximize2,
+  Minimize2,
+  MousePointerClick,
+  Palette,
+  PenTool,
+  Pipette,
+  RotateCcw,
+  RotateCw,
+  Ruler,
+  Scissors,
+  Sparkles,
+  Square,
+  Type,
+} from 'lucide-react';
+import type { CanvasObject, ToolType } from '../types/editor';
+import {
+  clamp,
+  generateColorHarmony,
+  type ColorHarmonyMode,
+} from '../utils/geometry';
+import { recolorSvgDataUrl, TOTAL_ICONS_COUNT } from '../utils/iconCatalog';
+
+interface DesignToolsSectionProps {
+  obj: CanvasObject | null;
+  selectedCount: number;
+  activeTool?: ToolType;
+  onSelectTool?: (tool: ToolType) => void;
+  onOpenIconsTab?: () => void;
+  onUpdateObjects: (ids: string[], updater: (o: CanvasObject) => void, commitHistory?: boolean) => void;
+  selIds: string[];
+  onCenterInCanvas?: () => void;
+  onFitToFrame?: () => void;
+  onSwapColors?: () => void;
+  onDuplicateGrid?: () => void;
+  onDuplicateRadial?: () => void;
+  onCopyFeedback: (msg: string) => void;
+}
+
+const HARMONY_MODES: Array<{ id: ColorHarmonyMode; label: string }> = [
+  { id: 'complementary', label: 'Complementar' },
+  { id: 'analogous', label: 'Análoga' },
+  { id: 'triadic', label: 'Triádica' },
+  { id: 'split', label: 'Dividida' },
+  { id: 'monochrome', label: 'Monocromática' },
+];
+
+const CURSOR_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: '', label: 'Padrão' },
+  { value: 'pointer', label: 'Mão (pointer)' },
+  { value: 'grab', label: 'Agarrar (grab)' },
+  { value: 'text', label: 'Texto (I-beam)' },
+  { value: 'crosshair', label: 'Mira (crosshair)' },
+  { value: 'zoom-in', label: 'Zoom +' },
+  { value: 'move', label: 'Mover (move)' },
+  { value: 'not-allowed', label: 'Bloqueado' },
+];
+
+export const DesignToolsSection: React.FC<DesignToolsSectionProps> = ({
+  obj,
+  selectedCount,
+  activeTool,
+  onSelectTool,
+  onOpenIconsTab,
+  onUpdateObjects,
+  selIds,
+  onCenterInCanvas,
+  onFitToFrame,
+  onSwapColors,
+  onDuplicateGrid,
+  onDuplicateRadial,
+  onCopyFeedback,
+}) => {
+  const [harmonyMode, setHarmonyMode] = useState<ColorHarmonyMode>('complementary');
+  const [baseHex, setBaseHex] = useState('#0D99FF');
+
+  const activeBase = obj?.fill?.color || baseHex;
+  const palette = useMemo(
+    () => generateColorHarmony(activeBase, harmonyMode),
+    [activeBase, harmonyMode]
+  );
+
+  const isSvgIcon = Boolean(obj?.src?.startsWith('data:image/svg+xml'));
+
+  const updateOne = (fn: (o: CanvasObject) => void, commit = true) => {
+    if (!selIds.length) return;
+    onUpdateObjects(selIds, fn, commit);
+  };
+
+  const applyIconStyle = (nextColor: string, nextStroke: number, nextFilled: boolean) => {
+    updateOne((o) => {
+      if (!o.src?.startsWith('data:image/svg+xml')) return;
+      o.src = recolorSvgDataUrl(o.src, nextColor, nextStroke, nextFilled);
+      o.iconColor = nextColor;
+      o.iconStrokeWidth = nextStroke;
+      o.iconFilled = nextFilled;
+    }, false);
+  };
+
+  const toolButtons: Array<{ id: ToolType; label: string; icon: React.ReactNode }> = [
+    { id: 'pen', label: 'Caneta', icon: <PenTool className="w-3.5 h-3.5" /> },
+    { id: 'pencil', label: 'Lápis', icon: <Highlighter className="w-3.5 h-3.5" /> },
+    { id: 'brush', label: 'Pincel', icon: <Brush className="w-3.5 h-3.5" /> },
+    { id: 'measure', label: 'Régua', icon: <Ruler className="w-3.5 h-3.5" /> },
+    { id: 'eraser', label: 'Borracha', icon: <Eraser className="w-3.5 h-3.5" /> },
+    { id: 'text', label: 'Texto', icon: <Type className="w-3.5 h-3.5" /> },
+    { id: 'eyedropper', label: 'Gotas', icon: <Pipette className="w-3.5 h-3.5" /> },
+    { id: 'slice', label: 'Slice', icon: <Scissors className="w-3.5 h-3.5" /> },
+  ];
+
+  return (
+    <>
+      {/* 1. Ferramentas do Designer (always accessible in Design tab) */}
+      <section className="px-3 py-2.5 space-y-2">
+        <div className="flex items-center justify-between">
+          <h3 className="text-[11px] font-semibold text-[var(--text)]">Ferramentas do Designer</h3>
+          <span className="text-[10px] text-[var(--text-muted)]">Acesso rápido</span>
+        </div>
+
+        <div className="grid grid-cols-4 gap-1">
+          {toolButtons.map((tb) => {
+            const active = activeTool === tb.id;
+            return (
+              <button
+                key={tb.id}
+                type="button"
+                aria-label={`Ativar ferramenta ${tb.label}`}
+                onClick={() => {
+                  onSelectTool?.(tb.id);
+                  onCopyFeedback(`Ferramenta ${tb.label}`);
+                }}
+                className={`h-11 rounded-md flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-medium transition-colors ${
+                  active
+                    ? 'bg-[var(--accent)] text-white'
+                    : 'bg-[var(--bg-input)] text-[var(--text-sec)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'
+                }`}
+              >
+                {tb.icon}
+                <span className="truncate">{tb.label}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {onOpenIconsTab && (
+          <button
+            type="button"
+            onClick={onOpenIconsTab}
+            className="w-full h-7 rounded-md bg-[var(--accent-soft)] hover:brightness-110 text-[var(--text)] text-[11px] font-semibold flex items-center justify-center gap-1.5 border border-[var(--accent)]/40 transition-all"
+          >
+            <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
+            Abrir {TOTAL_ICONS_COUNT.toLocaleString('pt-BR')} Ícones Vetoriais
+          </button>
+        )}
+      </section>
+
+      {/* 2. Quick Actions (when selection exists) */}
+      {obj && (
+        <section className="px-3 py-2.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[11px] font-semibold text-[var(--text)]">Ações Rápidas</h3>
+            {selectedCount > 1 && (
+              <span className="text-[10px] text-[var(--text-muted)]">{selectedCount} camadas</span>
+            )}
+          </div>
+          <div className="grid grid-cols-4 gap-1">
+            <button
+              type="button"
+              title="Girar −90°"
+              onClick={() => updateOne((o) => { o.rotation = ((o.rotation || 0) - 90) % 360; })}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] flex items-center justify-center gap-0.5"
+            >
+              <RotateCcw className="w-3 h-3" />90°
+            </button>
+            <button
+              type="button"
+              title="Girar +90°"
+              onClick={() => updateOne((o) => { o.rotation = ((o.rotation || 0) + 90) % 360; })}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] flex items-center justify-center gap-0.5"
+            >
+              <RotateCw className="w-3 h-3" />90°
+            </button>
+            <button
+              type="button"
+              title="Espelhar horizontal"
+              onClick={() => updateOne((o) => { o.flipX = !o.flipX; })}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] flex items-center justify-center gap-0.5"
+            >
+              <FlipHorizontal2 className="w-3 h-3" />H
+            </button>
+            <button
+              type="button"
+              title="Espelhar vertical"
+              onClick={() => updateOne((o) => { o.flipY = !o.flipY; })}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] flex items-center justify-center gap-0.5"
+            >
+              <FlipVertical2 className="w-3 h-3" />V
+            </button>
+            <button
+              type="button"
+              title="Arredondar em pílula/círculo"
+              onClick={() => updateOne((o) => { o.corners = undefined; o.radius = Math.round(Math.min(o.w, o.h) / 2); })}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] flex items-center justify-center gap-0.5"
+            >
+              <Circle className="w-3 h-3" />Pílula
+            </button>
+            <button
+              type="button"
+              title="Remover cantos arredondados"
+              onClick={() => updateOne((o) => { o.corners = undefined; o.radius = 0; })}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] flex items-center justify-center gap-0.5"
+            >
+              <Square className="w-3 h-3" />Reto
+            </button>
+            {onCenterInCanvas && (
+              <button
+                type="button"
+                title="Centralizar no canvas"
+                onClick={onCenterInCanvas}
+                className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] flex items-center justify-center gap-0.5"
+              >
+                <Minimize2 className="w-3 h-3" />Centro
+              </button>
+            )}
+            {onFitToFrame && (
+              <button
+                type="button"
+                title="Ajustar ao frame pai"
+                onClick={onFitToFrame}
+                className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] flex items-center justify-center gap-0.5"
+              >
+                <Maximize2 className="w-3 h-3" />Frame
+              </button>
+            )}
+            {onSwapColors && (
+              <button
+                type="button"
+                title="Inverter preenchimento e traço"
+                onClick={onSwapColors}
+                className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] col-span-2"
+              >
+                Trocar cores
+              </button>
+            )}
+            {onDuplicateGrid && (
+              <button
+                type="button"
+                title="Duplicar em grade 3×3"
+                onClick={onDuplicateGrid}
+                className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] flex items-center justify-center gap-1"
+              >
+                <Grid3x3 className="w-3 h-3" />3×3
+              </button>
+            )}
+            {onDuplicateRadial && (
+              <button
+                type="button"
+                title="Duplicar radial 6×"
+                onClick={onDuplicateRadial}
+                className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px]"
+              >
+                Radial 6×
+              </button>
+            )}
+            <button
+              type="button"
+              title="Limpar todos os efeitos"
+              onClick={() => {
+                updateOne((o) => {
+                  o.effects = [];
+                  o.outline = undefined;
+                  o.rotateX = 0;
+                  o.rotateY = 0;
+                  o.perspective = 0;
+                  if (o.ts) o.ts = { ...o.ts, textShadow: undefined };
+                });
+                onCopyFeedback('Efeitos limpos');
+              }}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-red-500/20 hover:text-red-300 text-[10px] col-span-2"
+            >
+              Limpar efeitos
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* 3. Recolorir Ícone Vetorial (SVG) */}
+      {obj && isSvgIcon && (
+        <section className="px-3 py-2.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[11px] font-semibold text-[var(--text)]">Recolorir Ícone</h3>
+            <span className="text-[10px] font-mono-num text-[var(--text-muted)]">
+              {obj.iconName || 'SVG'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="color"
+              aria-label="Cor do ícone selecionado"
+              value={obj.iconColor || '#0D99FF'}
+              onChange={(e) =>
+                applyIconStyle(e.target.value, obj.iconStrokeWidth ?? 2, !!obj.iconFilled)
+              }
+              className="w-7 h-7 rounded border border-[var(--border)] bg-transparent cursor-pointer shrink-0"
+            />
+            <div className="flex-1 space-y-0.5">
+              <div className="flex justify-between text-[10px] text-[var(--text-sec)]">
+                <span>Traço</span>
+                <span className="font-mono-num">{(obj.iconStrokeWidth ?? 2).toFixed(2)}</span>
+              </div>
+              <input
+                type="range"
+                min={0.75}
+                max={4}
+                step={0.25}
+                value={obj.iconStrokeWidth ?? 2}
+                onChange={(e) =>
+                  applyIconStyle(obj.iconColor || '#0D99FF', parseFloat(e.target.value), !!obj.iconFilled)
+                }
+                className="w-full accent-[var(--accent)]"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                applyIconStyle(obj.iconColor || '#0D99FF', obj.iconStrokeWidth ?? 2, !obj.iconFilled)
+              }
+              className={`h-7 px-2 rounded text-[10px] font-medium shrink-0 ${
+                obj.iconFilled
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'bg-[var(--bg-input)] text-[var(--text-sec)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              {obj.iconFilled ? 'Cheio' : 'Linha'}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* 4. Sombra de Texto (text layers only) */}
+      {obj && obj.type === 'text' && (
+        <section className="px-3 py-2.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[11px] font-semibold text-[var(--text)]">Sombra de Texto</h3>
+            <div className="flex gap-1">
+              {[
+                { label: 'Suave', v: { x: 0, y: 3, blur: 10, color: '#000000', opacity: 45 } },
+                { label: 'Neon', v: { x: 0, y: 0, blur: 18, color: '#0D99FF', opacity: 90 } },
+                { label: 'Forte', v: { x: 2, y: 4, blur: 0, color: '#000000', opacity: 75 } },
+              ].map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => updateOne((o) => { o.ts = { ...(o.ts || {}), textShadow: p.v }; })}
+                  className="px-1.5 h-5 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[9.5px]"
+                >
+                  {p.label}
+                </button>
+              ))}
+              {obj.ts?.textShadow && (
+                <button
+                  type="button"
+                  onClick={() => updateOne((o) => { if (o.ts) o.ts = { ...o.ts, textShadow: undefined }; })}
+                  className="px-1.5 h-5 rounded bg-[var(--bg-input)] hover:bg-red-500/20 hover:text-red-300 text-[9.5px]"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-5 gap-1 items-center">
+            {([
+              ['X', 'x', -40, 40],
+              ['Y', 'y', -40, 40],
+              ['B', 'blur', 0, 80],
+              ['%', 'opacity', 0, 100],
+            ] as const).map(([lbl, key, min, max]) => (
+              <label key={key} className="effect-pill px-1 gap-0.5">
+                <span className="text-[9.5px] text-[var(--text-muted)]">{lbl}</span>
+                <input
+                  type="number"
+                  value={obj.ts?.textShadow?.[key] ?? (key === 'opacity' ? 50 : key === 'blur' ? 8 : 0)}
+                  onChange={(e) => {
+                    const val = clamp(parseFloat(e.target.value) || 0, min, max);
+                    updateOne((o) => {
+                      const prev = o.ts?.textShadow || { x: 0, y: 2, blur: 8, color: '#000000', opacity: 50 };
+                      o.ts = { ...(o.ts || {}), textShadow: { ...prev, [key]: val } };
+                    }, false);
+                  }}
+                  className="effect-pill-input text-[10px]"
+                />
+              </label>
+            ))}
+            <input
+              type="color"
+              aria-label="Cor da sombra de texto"
+              value={obj.ts?.textShadow?.color || '#000000'}
+              onChange={(e) =>
+                updateOne((o) => {
+                  const prev = o.ts?.textShadow || { x: 0, y: 2, blur: 8, color: '#000000', opacity: 50 };
+                  o.ts = { ...(o.ts || {}), textShadow: { ...prev, color: e.target.value } };
+                }, false)
+              }
+              className="w-full h-6 rounded border border-[var(--border)] bg-transparent cursor-pointer"
+            />
+          </div>
+        </section>
+      )}
+
+      {/* 5. Contorno Externo (CSS Outline) */}
+      {obj && (
+        <section className="px-3 py-2.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[11px] font-semibold text-[var(--text)]">Contorno Externo</h3>
+            <button
+              type="button"
+              onClick={() =>
+                updateOne((o) => {
+                  o.outline = o.outline?.enabled
+                    ? { ...o.outline, enabled: false }
+                    : {
+                        enabled: true,
+                        width: o.outline?.width ?? 2,
+                        offset: o.outline?.offset ?? 4,
+                        color: o.outline?.color || '#0D99FF',
+                        style: o.outline?.style || 'solid',
+                      };
+                })
+              }
+              className={`px-2 h-5 rounded text-[10px] font-medium ${
+                obj.outline?.enabled
+                  ? 'bg-[var(--accent)] text-white'
+                  : 'bg-[var(--bg-input)] text-[var(--text-sec)] hover:bg-[var(--bg-hover)]'
+              }`}
+            >
+              {obj.outline?.enabled ? 'Ativo' : 'Ativar'}
+            </button>
+          </div>
+          {obj.outline?.enabled && (
+            <div className="grid grid-cols-4 gap-1 items-center">
+              <label className="effect-pill px-1 gap-0.5">
+                <span className="text-[9.5px] text-[var(--text-muted)]">Esp</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  value={obj.outline.width}
+                  onChange={(e) =>
+                    updateOne((o) => {
+                      if (o.outline) o.outline = { ...o.outline, width: clamp(parseFloat(e.target.value) || 1, 1, 24) };
+                    }, false)
+                  }
+                  className="effect-pill-input text-[10px]"
+                />
+              </label>
+              <label className="effect-pill px-1 gap-0.5">
+                <span className="text-[9.5px] text-[var(--text-muted)]">Dist</span>
+                <input
+                  type="number"
+                  min={-12}
+                  max={40}
+                  value={obj.outline.offset}
+                  onChange={(e) =>
+                    updateOne((o) => {
+                      if (o.outline) o.outline = { ...o.outline, offset: clamp(parseFloat(e.target.value) || 0, -12, 40) };
+                    }, false)
+                  }
+                  className="effect-pill-input text-[10px]"
+                />
+              </label>
+              <select
+                aria-label="Estilo do contorno externo"
+                value={obj.outline.style}
+                onChange={(e) =>
+                  updateOne((o) => {
+                    if (o.outline) o.outline = { ...o.outline, style: e.target.value as 'solid' | 'dashed' | 'dotted' };
+                  })
+                }
+                className="studio-input h-6 text-[10px] px-1"
+              >
+                <option value="solid">Sólido</option>
+                <option value="dashed">Tracej.</option>
+                <option value="dotted">Pontil.</option>
+              </select>
+              <input
+                type="color"
+                aria-label="Cor do contorno externo"
+                value={obj.outline.color}
+                onChange={(e) =>
+                  updateOne((o) => {
+                    if (o.outline) o.outline = { ...o.outline, color: e.target.value };
+                  }, false)
+                }
+                className="w-full h-6 rounded border border-[var(--border)] bg-transparent cursor-pointer"
+              />
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* 6. Transformação 3D */}
+      {obj && (
+        <section className="px-3 py-2.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-[11px] font-semibold text-[var(--text)]">Transformação 3D</h3>
+            <div className="flex gap-1">
+              {[
+                { label: 'Flat', p: 0, rx: 0, ry: 0 },
+                { label: 'Card 3D', p: 900, rx: 10, ry: -18 },
+                { label: 'Isométrico', p: 1100, rx: 32, ry: -26 },
+              ].map((pr) => (
+                <button
+                  key={pr.label}
+                  type="button"
+                  onClick={() =>
+                    updateOne((o) => {
+                      o.perspective = pr.p;
+                      o.rotateX = pr.rx;
+                      o.rotateY = pr.ry;
+                    })
+                  }
+                  className="px-1.5 h-5 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[9.5px]"
+                >
+                  {pr.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1">
+            <label className="effect-pill px-1.5 gap-1">
+              <span className="text-[9.5px] text-[var(--text-muted)]">Persp</span>
+              <input
+                type="number"
+                min={0}
+                max={3000}
+                step={50}
+                value={obj.perspective ?? 0}
+                onChange={(e) =>
+                  updateOne((o) => { o.perspective = clamp(parseFloat(e.target.value) || 0, 0, 3000); }, false)
+                }
+                className="effect-pill-input text-[10px]"
+              />
+            </label>
+            <label className="effect-pill px-1.5 gap-1">
+              <span className="text-[9.5px] text-[var(--text-muted)]">Rot X</span>
+              <input
+                type="number"
+                min={-75}
+                max={75}
+                value={obj.rotateX ?? 0}
+                onChange={(e) =>
+                  updateOne((o) => { o.rotateX = clamp(parseFloat(e.target.value) || 0, -75, 75); }, false)
+                }
+                className="effect-pill-input text-[10px]"
+              />
+            </label>
+            <label className="effect-pill px-1.5 gap-1">
+              <span className="text-[9.5px] text-[var(--text-muted)]">Rot Y</span>
+              <input
+                type="number"
+                min={-75}
+                max={75}
+                value={obj.rotateY ?? 0}
+                onChange={(e) =>
+                  updateOne((o) => { o.rotateY = clamp(parseFloat(e.target.value) || 0, -75, 75); }, false)
+                }
+                className="effect-pill-input text-[10px]"
+              />
+            </label>
+          </div>
+        </section>
+      )}
+
+      {/* 7. Cursor CSS Interativo */}
+      {obj && (
+        <section className="px-3 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text)] shrink-0">
+            <MousePointerClick className="w-3.5 h-3.5 opacity-75" />
+            <span>Cursor CSS</span>
+          </div>
+          <select
+            aria-label="Cursor interativo CSS"
+            value={obj.cssCursor || ''}
+            onChange={(e) => updateOne((o) => { o.cssCursor = e.target.value || undefined; })}
+            className="studio-input h-6 w-36 text-[10px]"
+          >
+            {CURSOR_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </section>
+      )}
+
+      {/* 8. Gerador de Paleta Harmônica (always available) */}
+      <section className="px-3 py-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text)] shrink-0">
+            <Palette className="w-3.5 h-3.5 opacity-75" />
+            <span>Paleta Harmônica</span>
+          </div>
+          <select
+            aria-label="Modo de harmonia cromática"
+            value={harmonyMode}
+            onChange={(e) => setHarmonyMode(e.target.value as ColorHarmonyMode)}
+            className="studio-input h-6 w-28 text-[10px]"
+          >
+            {HARMONY_MODES.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          {!obj && (
+            <input
+              type="color"
+              aria-label="Cor base da paleta harmônica"
+              value={baseHex}
+              onChange={(e) => setBaseHex(e.target.value)}
+              className="w-6 h-6 rounded border border-[var(--border)] bg-transparent cursor-pointer shrink-0"
+            />
+          )}
+          <div className="grid grid-cols-5 gap-1 flex-1">
+            {palette.map((hex, i) => (
+              <button
+                key={`${hex}-${i}`}
+                type="button"
+                title={obj ? `Aplicar ${hex}` : `Copiar ${hex}`}
+                aria-label={`Cor harmônica ${hex}`}
+                onClick={() => {
+                  if (obj) {
+                    updateOne((o) => {
+                      o.fill = { ...o.fill, enabled: true, color: hex };
+                      if (o.src?.startsWith('data:image/svg+xml')) {
+                        o.src = recolorSvgDataUrl(o.src, hex, o.iconStrokeWidth ?? 2, !!o.iconFilled);
+                        o.iconColor = hex;
+                      }
+                    });
+                    onCopyFeedback(`Cor ${hex} aplicada`);
+                  } else {
+                    setBaseHex(hex);
+                    navigator.clipboard?.writeText(hex).catch(() => {});
+                    onCopyFeedback(`${hex} copiado`);
+                  }
+                }}
+                className="h-6 rounded border border-black/20 hover:scale-105 transition-transform"
+                style={{ backgroundColor: hex }}
+              />
+            ))}
+          </div>
+        </div>
+      </section>
+    </>
+  );
+};

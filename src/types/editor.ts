@@ -195,6 +195,7 @@ export interface TextSettings {
   list?: 'none' | 'disc' | 'decimal';
   strokeWidth?: number;
   strokeColor?: string;
+  textShadow?: { x: number; y: number; blur: number; color: string; opacity: number };
   tabularNums?: boolean;
   smallCaps?: boolean;
   ligatures?: boolean;
@@ -275,6 +276,15 @@ export interface CanvasObject {
   pin?: boolean;
   flipX?: boolean;
   flipY?: boolean;
+  rotateX?: number;
+  rotateY?: number;
+  perspective?: number;
+  cssCursor?: string;
+  outline?: { enabled: boolean; width: number; offset: number; color: string; style: 'solid' | 'dashed' | 'dotted' };
+  iconName?: string;
+  iconColor?: string;
+  iconStrokeWidth?: number;
+  iconFilled?: boolean;
   groupId?: string;
   isMask?: boolean;
   maskId?: string;
@@ -368,5 +378,5 @@ export interface PlatformPrefs {
 }
 
 export type HomeFilter = 'recent' | 'drafts' | 'projects' | 'favorites' | 'templates' | 'trash';
-export type LeftTab = 'file' | 'assets' | 'palettes';
+export type LeftTab = 'file' | 'assets' | 'icons' | 'palettes';
 export type RightTab = 'design' | 'prototype' | 'inspect';

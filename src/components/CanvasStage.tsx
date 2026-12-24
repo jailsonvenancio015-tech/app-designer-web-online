@@ -1631,7 +1631,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               : `${obj.radius || 0}px`;
           const skewX = (obj.skewX || 0) + (obj.adj?.skew || 0);
           const skewY = obj.skewY || 0;
-          const transform = `rotate(${obj.rotation || 0}deg)${obj.flipX || obj.flipY ? ` scale(${obj.flipX ? -1 : 1}, ${obj.flipY ? -1 : 1})` : ''}${skewX ? ` skewX(${skewX}deg)` : ''}${skewY ? ` skewY(${skewY}deg)` : ''}`;
+          const has3D = Boolean(obj.rotateX || obj.rotateY);
+          const persp = has3D ? `perspective(${obj.perspective || 900}px) ` : '';
+          const rot3d = `${obj.rotateX ? ` rotateX(${obj.rotateX}deg)` : ''}${obj.rotateY ? ` rotateY(${obj.rotateY}deg)` : ''}`;
+          const transform = `${persp}rotate(${obj.rotation || 0}deg)${rot3d}${obj.flipX || obj.flipY ? ` scale(${obj.flipX ? -1 : 1}, ${obj.flipY ? -1 : 1})` : ''}${skewX ? ` skewX(${skewX}deg)` : ''}${skewY ? ` skewY(${skewY}deg)` : ''}`;
 
           const commonStyle: React.CSSProperties = {
             position: 'absolute',
@@ -1644,6 +1647,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             transform,
             borderRadius,
             filter: v.filters.length ? v.filters.join(' ') : undefined,
+            outline: obj.outline?.enabled
+              ? `${obj.outline.width}px ${obj.outline.style} ${obj.outline.color}`
+              : undefined,
+            outlineOffset: obj.outline?.enabled ? `${obj.outline.offset}px` : undefined,
+            cursor: obj.cssCursor || undefined,
             visibility: isEditingThis ? 'hidden' : 'visible',
             willChange: isDragging && selectedIds.includes(obj.id) ? 'transform, left, top' : undefined,
             contain: obj.type === 'frame' ? 'layout style' : undefined,
@@ -1688,30 +1696,35 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                   wordBreak: 'break-word',
                   overflow: t.auto === 'fixed' ? 'hidden' : 'visible',
                   WebkitTextStroke: t.strokeWidth ? `${t.strokeWidth}px ${t.strokeColor || '#000000'}` : undefined,
-                  textShadow: obj.effects?.some((fx) => fx.enabled && (fx.type === 'drop-shadow' || fx.type === 'glow' || fx.type === 'long-shadow' || fx.type === 'glitch'))
-                    ? obj.effects
+                  textShadow: (() => {
+                    const shadows: string[] = [];
+                    if (t.textShadow) {
+                      const ts = t.textShadow;
+                      shadows.push(
+                        `${ts.x}px ${ts.y}px ${ts.blur}px ${hexToRgba(ts.color || '#000000', clamp((ts.opacity ?? 50) / 100, 0, 1))}`
+                      );
+                    }
+                    if (obj.effects?.length) {
+                      obj.effects
                         .filter((fx) => fx.enabled)
-                        .flatMap((fx) => {
+                        .forEach((fx) => {
                           if (fx.type === 'drop-shadow') {
-                            return [`${fx.x ?? 0}px ${fx.y ?? 2}px ${fx.blur ?? 8}px ${hexToRgba(fx.color || '#000', (fx.opacity ?? 40) / 100)}`];
-                          }
-                          if (fx.type === 'glow') {
+                            shadows.push(`${fx.x ?? 0}px ${fx.y ?? 2}px ${fx.blur ?? 8}px ${hexToRgba(fx.color || '#000', (fx.opacity ?? 40) / 100)}`);
+                          } else if (fx.type === 'glow') {
                             const col = hexToRgba(fx.color || '#0D99FF', (fx.opacity ?? 80) / 100);
-                            return [`0 0 ${fx.blur ?? 20}px ${col}`, `0 0 ${Math.round((fx.blur ?? 20) * 0.45)}px ${col}`];
-                          }
-                          if (fx.type === 'long-shadow') {
-                            return [buildLongShadowCSS(fx.angle ?? 135, fx.length ?? 14, fx.color || '#000000', fx.opacity ?? 32)];
-                          }
-                          if (fx.type === 'glitch') {
+                            shadows.push(`0 0 ${fx.blur ?? 20}px ${col}`, `0 0 ${Math.round((fx.blur ?? 20) * 0.45)}px ${col}`);
+                          } else if (fx.type === 'long-shadow') {
+                            shadows.push(buildLongShadowCSS(fx.angle ?? 135, fx.length ?? 14, fx.color || '#000000', fx.opacity ?? 32));
+                          } else if (fx.type === 'glitch') {
                             const ox = fx.offsetX ?? 4;
                             const oy = fx.offsetY ?? 1;
                             const op = clamp((fx.opacity ?? 85) / 100, 0, 1);
-                            return [`${-ox}px ${-oy}px 0 rgba(0,255,255,${op.toFixed(2)})`, `${ox}px ${oy}px 0 rgba(255,0,85,${op.toFixed(2)})`];
+                            shadows.push(`${-ox}px ${-oy}px 0 rgba(0,255,255,${op.toFixed(2)})`, `${ox}px ${oy}px 0 rgba(255,0,85,${op.toFixed(2)})`);
                           }
-                          return [];
-                        })
-                        .join(', ')
-                    : undefined,
+                        });
+                    }
+                    return shadows.length ? shadows.join(', ') : undefined;
+                  })(),
                 }}
               >
                 {hasRich ? (

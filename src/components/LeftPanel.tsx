@@ -30,6 +30,7 @@ import {
   GRADIENT_PRESETS,
   STYLE_PRESETS,
 } from '../utils/store';
+import { IconPickerPanel, type InsertIconPayload } from './IconPickerPanel';
 
 interface LeftPanelProps {
   pages: EditorPage[];
@@ -55,6 +56,10 @@ interface LeftPanelProps {
   onApplyGradientPreset: (c1: string, c2: string, angle: number) => void;
   onApplyStylePreset: (effects: EffectItem[]) => void;
   onInsertFramePreset: (preset: { label: string; w: number; h: number }) => void;
+  activeTab?: LeftTab;
+  onChangeTab?: (tab: LeftTab) => void;
+  onInsertIcon?: (payload: InsertIconPayload) => void;
+  defaultAccent?: string;
 }
 
 function LayerIcon({ obj }: { obj: CanvasObject }) {
@@ -94,8 +99,17 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   onApplyGradientPreset,
   onApplyStylePreset,
   onInsertFramePreset,
+  activeTab,
+  onChangeTab,
+  onInsertIcon,
+  defaultAccent,
 }) => {
-  const [tab, setTab] = useState<LeftTab>('file');
+  const [internalTab, setInternalTab] = useState<LeftTab>('file');
+  const tab = activeTab ?? internalTab;
+  const setTab = (next: LeftTab) => {
+    setInternalTab(next);
+    onChangeTab?.(next);
+  };
   const [query, setQuery] = useState('');
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -322,7 +336,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   return (
     <aside className="w-60 bg-[var(--bg-panel)] border-r border-[var(--border)] flex flex-col shrink-0 z-20 no-select">
       {/* Tabs */}
-      <div className="h-9 px-3 border-b border-[var(--border)] flex items-center gap-4 shrink-0">
+      <div className="h-9 px-2.5 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
         <button
           type="button"
           onClick={() => setTab('file')}
@@ -340,6 +354,15 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
           }`}
         >
           Ativos
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('icons')}
+          className={`h-full text-[11px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
+            tab === 'icons' ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
+          }`}
+        >
+          Ícones
         </button>
         <button
           type="button"
@@ -511,6 +534,11 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
             </div>
           </div>
         </div>
+      ) : tab === 'icons' ? (
+        <IconPickerPanel
+          defaultColor={defaultAccent || '#0D99FF'}
+          onInsertIcon={(payload) => onInsertIcon?.(payload)}
+        />
       ) : (
         <div className="flex-1 overflow-y-auto p-3 space-y-4">
           {/* Style Presets */}

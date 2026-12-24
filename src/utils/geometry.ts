@@ -83,6 +83,58 @@ export function contrastRatio(hexA: string, hexB: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+export type ColorHarmonyMode =
+  | 'complementary'
+  | 'analogous'
+  | 'triadic'
+  | 'split'
+  | 'monochrome';
+
+export function generateColorHarmony(hex: string, mode: ColorHarmonyMode): string[] {
+  const [h, s, v] = hexToHsv(normalizeHex(hex, '#0D99FF'));
+  const sat = s < 0.08 ? 0.65 : s;
+  const val = v < 0.15 ? 0.85 : v;
+
+  if (mode === 'complementary') {
+    return [
+      hsvToHex(h, sat, val),
+      hsvToHex(h, clamp(sat * 0.55, 0.15, 1), clamp(val * 1.08, 0.25, 1)),
+      hsvToHex(h, clamp(sat * 0.95, 0.2, 1), clamp(val * 0.62, 0.2, 1)),
+      hsvToHex(h + 180, sat, val),
+      hsvToHex(h + 180, clamp(sat * 0.65, 0.15, 1), clamp(val * 0.72, 0.2, 1)),
+    ];
+  }
+  if (mode === 'analogous') {
+    return [-40, -20, 0, 20, 40].map((offset) => hsvToHex(h + offset, sat, val));
+  }
+  if (mode === 'triadic') {
+    return [
+      hsvToHex(h, sat, val),
+      hsvToHex(h, clamp(sat * 0.55, 0.15, 1), clamp(val * 1.05, 0.25, 1)),
+      hsvToHex(h + 120, sat, val),
+      hsvToHex(h + 240, sat, val),
+      hsvToHex(h + 240, clamp(sat * 0.65, 0.15, 1), clamp(val * 0.68, 0.2, 1)),
+    ];
+  }
+  if (mode === 'split') {
+    return [
+      hsvToHex(h, sat, val),
+      hsvToHex(h + 150, sat, val),
+      hsvToHex(h + 150, clamp(sat * 0.6, 0.15, 1), clamp(val * 0.75, 0.2, 1)),
+      hsvToHex(h + 210, sat, val),
+      hsvToHex(h + 210, clamp(sat * 0.6, 0.15, 1), clamp(val * 0.75, 0.2, 1)),
+    ];
+  }
+  // monochrome
+  return [
+    hsvToHex(h, clamp(sat * 0.28, 0.08, 1), 0.96),
+    hsvToHex(h, clamp(sat * 0.55, 0.15, 1), 0.88),
+    hsvToHex(h, sat, val),
+    hsvToHex(h, clamp(sat * 1.05, 0.2, 1), clamp(val * 0.72, 0.18, 1)),
+    hsvToHex(h, clamp(sat * 1.1, 0.2, 1), clamp(val * 0.45, 0.12, 1)),
+  ];
+}
+
 export function buildFillBackground(fill: FillStyle | undefined): string {
   if (!fill?.enabled) return 'transparent';
   const a = clamp((fill.opacity ?? 100) / 100, 0, 1);
