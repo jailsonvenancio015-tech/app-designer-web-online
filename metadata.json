@@ -1,0 +1,6 @@
+{
+  "name": "Forma Studio",
+  "description": "Editor de design vetorial local inspirado no Figma UI3 com edição de texto inline, formas paramétricas, operações booleanas, vidro líquido, prototipagem e exportação offline.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

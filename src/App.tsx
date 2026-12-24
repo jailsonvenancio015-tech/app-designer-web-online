@@ -1,0 +1,1981 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  Home,
+  Keyboard,
+  Play,
+  Redo2,
+  Settings,
+  Undo2,
+} from 'lucide-react';
+import type {
+  CanvasObject,
+  PlatformPrefs,
+  ProjectItem,
+  RightTab,
+  SavedComponent,
+  ToolType,
+  VectorNode,
+  WorkspaceState,
+} from './types/editor';
+import {
+  applyAlignment,
+  applyAutoLayoutToChildren,
+  applyDistribution,
+  buildObjectClip,
+  clamp,
+  getBounds,
+  SHAPE_PRESETS,
+  shapeToSvgPathD,
+  uid,
+} from './utils/geometry';
+import { UI_KIT_PRESETS } from './utils/uiKit';
+import {
+  BUILTIN_ASSETS,
+  createDefaultEffect,
+  createNewProject,
+  loadPrefs,
+  loadWorkspace,
+  makeBaseObject,
+  savePrefs,
+  saveWorkspace,
+} from './utils/store';
+import {
+  downloadFullSourceZip,
+  downloadOfflineApp,
+  exportAllSlicesZip,
+  exportObjectsToPNG,
+  exportObjectsToSVG,
+  exportProjectJSON,
+  exportWorkspaceBackup,
+  generateObjectCSS,
+  getBundledSourceCount,
+} from './utils/export';
+import { HomeView } from './components/HomeView';
+import { SettingsModal } from './components/SettingsModal';
+import { ToolbarDock } from './components/ToolbarDock';
+import { LeftPanel } from './components/LeftPanel';
+import { RightInspector } from './components/RightInspector';
+import { CanvasStage, VectorEditState } from './components/CanvasStage';
+import { CommandItem, CommandPalette } from './components/CommandPalette';
+import { PresentModal } from './components/PresentModal';
+import { CropModal } from './components/CropModal';
+import { ShortcutsModal } from './components/ShortcutsModal';
+import { EditorMenuBar, type MenuGroup } from './components/EditorMenuBar';
+
+function deepClone<T>(val: T): T {
+  return JSON.parse(JSON.stringify(val)) as T;
+}
+
+export default function App() {
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() => loadWorkspace());
+  const [prefs, setPrefs] = useState<PlatformPrefs>(() => loadPrefs());
+  const [view, setView] = useState<'home' | 'editor'>(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') return 'editor';
+    return loadPrefs().startView;
+  });
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [presentOpen, setPresentOpen] = useState(false);
+  const [cropTargetId, setCropTargetId] = useState<string | null>(null);
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
+  const [uiHidden, setUiHidden] = useState(false);
+  const sourceFileCount = useMemo(() => getBundledSourceCount(), []);
+  const [rightTab, setRightTab] = useState<RightTab>('design');
+
+  const [activeTool, setActiveTool] = useState<ToolType>('select');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [vectorEdit, setVectorEdit] = useState<VectorEditState | null>(null);
+
+  const [zoom, setZoom] = useState(1);
+  const [panX, setPanX] = useState(48);
+  const [panY, setPanY] = useState(28);
+
+  const [clipboard, setClipboard] = useState<CanvasObject[] | null>(null);
+  const [copiedStyle, setCopiedStyle] = useState<Partial<CanvasObject> | null>(null);
+  const [formatPainterArmed, setFormatPainterArmed] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null);
+
+  const historyRef = useRef<string[]>([]);
+  const historyIdxRef = useRef(-1);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const backupInputRef = useRef<HTMLInputElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToastMsg(null), 1900);
+  }, []);
+
+  // Apply semantic theme classes & CSS variables cleanly
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.remove('dark', 'theme-midnight');
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (prefs.theme === 'dark' || (prefs.theme === 'system' && prefersDark)) {
+      root.classList.add('dark');
+    } else if (prefs.theme === 'midnight') {
+      root.classList.add('dark', 'theme-midnight');
+    }
+    root.style.setProperty('--accent', prefs.accent || '#0D99FF');
+    if (prefs.canvasBg) {
+      root.style.setProperty('--canvas-bg', prefs.canvasBg);
+    } else {
+      root.style.removeProperty('--canvas-bg');
+    }
+    document.body.style.fontSize = `${Math.round((12 * prefs.uiScale) / 100)}px`;
+    savePrefs(prefs);
+  }, [prefs]);
+
+  // Persist workspace debounced
+  useEffect(() => {
+    if (!prefs.autoSave) return;
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      saveWorkspace(workspace);
+    }, 180);
+    return () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    };
+  }, [workspace, prefs.autoSave]);
+
+  const activeProject: ProjectItem | undefined = useMemo(
+    () =>
+      workspace.projects.find((p) => p.id === workspace.activeProjectId && !p.trashed) ||
+      workspace.projects.find((p) => !p.trashed) ||
+      workspace.projects[0],
+    [workspace]
+  );
+
+  const activePage = useMemo(
+    () =>
+      activeProject?.pages.find((pg) => pg.id === activeProject.activePageId) ||
+      activeProject?.pages[0],
+    [activeProject]
+  );
+
+  const objects = activePage?.objects || [];
+  const guides = activePage?.guides || [];
+  const selectedObjects = useMemo(
+    () => objects.filter((o) => selectedIds.includes(o.id)),
+    [objects, selectedIds]
+  );
+
+  // Initialize history snapshot when project/page changes
+  useEffect(() => {
+    const snap = JSON.stringify(objects);
+    historyRef.current = [snap];
+    historyIdxRef.current = 0;
+  }, [activeProject?.id, activePage?.id]);
+
+  const commitHistory = useCallback(() => {
+    const snap = JSON.stringify(objects);
+    if (historyRef.current[historyIdxRef.current] === snap) return;
+    const next = historyRef.current.slice(0, historyIdxRef.current + 1);
+    next.push(snap);
+    if (next.length > 50) next.shift();
+    historyRef.current = next;
+    historyIdxRef.current = next.length - 1;
+  }, [objects]);
+
+  const setPageObjects = useCallback(
+    (updater: (prev: CanvasObject[]) => CanvasObject[], pushHist = true) => {
+      if (!activeProject || !activePage) return;
+      setWorkspace((ws) => {
+        const nextWs = deepClone(ws);
+        const proj = nextWs.projects.find((p) => p.id === activeProject.id);
+        const pg = proj?.pages.find((p) => p.id === activePage.id);
+        if (!proj || !pg) return ws;
+        pg.objects = updater(pg.objects);
+        proj.updatedAt = Date.now();
+        if (pushHist) {
+          const snap = JSON.stringify(pg.objects);
+          if (historyRef.current[historyIdxRef.current] !== snap) {
+            const arr = historyRef.current.slice(0, historyIdxRef.current + 1);
+            arr.push(snap);
+            if (arr.length > 50) arr.shift();
+            historyRef.current = arr;
+            historyIdxRef.current = arr.length - 1;
+          }
+        }
+        return nextWs;
+      });
+    },
+    [activeProject, activePage]
+  );
+
+  const undo = useCallback(() => {
+    if (historyIdxRef.current <= 0) return;
+    historyIdxRef.current -= 1;
+    const restored = JSON.parse(historyRef.current[historyIdxRef.current]) as CanvasObject[];
+    setPageObjects(() => restored, false);
+    showToast('Desfeito');
+  }, [setPageObjects, showToast]);
+
+  const redo = useCallback(() => {
+    if (historyIdxRef.current >= historyRef.current.length - 1) return;
+    historyIdxRef.current += 1;
+    const restored = JSON.parse(historyRef.current[historyIdxRef.current]) as CanvasObject[];
+    setPageObjects(() => restored, false);
+    showToast('Refeito');
+  }, [setPageObjects, showToast]);
+
+  const updateObjectsByIds = useCallback(
+    (ids: string[], updater: (o: CanvasObject) => void, commit = true) => {
+      setPageObjects((prev) => {
+        const idSet = new Set(ids);
+        const next = prev.map((o) => {
+          if (!idSet.has(o.id)) return o;
+          const copy = deepClone(o);
+          updater(copy);
+          return copy;
+        });
+        // Run auto-layout for frames that have it enabled
+        next.forEach((o) => {
+          if (o.type === 'frame' && o.autoLayout?.enabled) {
+            applyAutoLayoutToChildren(o, next);
+          }
+        });
+        return next;
+      }, commit);
+    },
+    [setPageObjects]
+  );
+
+  const addObject = useCallback(
+    (obj: CanvasObject, startEditing = false) => {
+      setPageObjects((prev) => [...prev, obj], true);
+      setSelectedIds([obj.id]);
+      if (startEditing) {
+        setTimeout(() => setEditingTextId(obj.id), 10);
+      }
+    },
+    [setPageObjects]
+  );
+
+  const deleteSelected = useCallback(() => {
+    if (!selectedIds.length) return;
+    setPageObjects((prev) => prev.filter((o) => !selectedIds.includes(o.id) || o.locked), true);
+    setSelectedIds([]);
+  }, [selectedIds, setPageObjects]);
+
+  const duplicateSelected = useCallback(() => {
+    if (!selectedObjects.length) return;
+    const clones = selectedObjects.map((o) => ({
+      ...deepClone(o),
+      id: uid('obj'),
+      x: o.x + 24,
+      y: o.y + 24,
+    }));
+    setPageObjects((prev) => [...prev, ...clones], true);
+    setSelectedIds(clones.map((c) => c.id));
+    showToast('Camada duplicada');
+  }, [selectedObjects, setPageObjects, showToast]);
+
+  const copySelected = useCallback(() => {
+    if (!selectedObjects.length) return;
+    setClipboard(deepClone(selectedObjects));
+    showToast('Copiado');
+  }, [selectedObjects, showToast]);
+
+  const pasteClipboard = useCallback(() => {
+    if (!clipboard?.length) return;
+    const clones = clipboard.map((o) => ({
+      ...deepClone(o),
+      id: uid('obj'),
+      x: o.x + 20,
+      y: o.y + 20,
+    }));
+    setPageObjects((prev) => [...prev, ...clones], true);
+    setSelectedIds(clones.map((c) => c.id));
+    showToast('Colado');
+  }, [clipboard, setPageObjects, showToast]);
+
+  const layerOrder = useCallback(
+    (mode: 'up' | 'down' | 'front' | 'back') => {
+      if (!selectedIds.length) return;
+      setPageObjects((prev) => {
+        const arr = [...prev];
+        const selSet = new Set(selectedIds);
+        if (mode === 'front') {
+          return arr.filter((o) => !selSet.has(o.id)).concat(arr.filter((o) => selSet.has(o.id)));
+        }
+        if (mode === 'back') {
+          return arr.filter((o) => selSet.has(o.id)).concat(arr.filter((o) => !selSet.has(o.id)));
+        }
+        const delta = mode === 'up' ? 1 : -1;
+        const idx = arr.findIndex((o) => selSet.has(o.id));
+        if (idx < 0) return arr;
+        const target = idx + delta;
+        if (target < 0 || target >= arr.length) return arr;
+        [arr[idx], arr[target]] = [arr[target], arr[idx]];
+        return arr;
+      }, true);
+    },
+    [selectedIds, setPageObjects]
+  );
+
+  const handleGroupToggle = useCallback(() => {
+    if (selectedObjects.length < 1) return;
+    const allGrouped = selectedObjects.every((o) => o.groupId && o.groupId === selectedObjects[0].groupId);
+    if (allGrouped && selectedObjects[0].groupId) {
+      updateObjectsByIds(selectedIds, (o) => { delete o.groupId; });
+      showToast('Desagrupado');
+    } else if (selectedObjects.length >= 2) {
+      const gid = uid('grp');
+      updateObjectsByIds(selectedIds, (o) => { o.groupId = gid; });
+      showToast('Agrupado');
+    } else {
+      showToast('Selecione 2+ camadas com Shift');
+    }
+  }, [selectedObjects, selectedIds, updateObjectsByIds, showToast]);
+
+  const handleToggleMask = useCallback(() => {
+    if (!selectedObjects.length) return;
+    if (selectedObjects.some((o) => o.isMask || o.maskId)) {
+      setPageObjects((prev) =>
+        prev.map((o) => {
+          if (selectedIds.includes(o.id) || selectedIds.includes(o.maskId || '')) {
+            const c = deepClone(o);
+            delete c.isMask;
+            delete c.maskId;
+            return c;
+          }
+          return o;
+        })
+      );
+      showToast('Máscara liberada');
+      return;
+    }
+    if (selectedObjects.length === 1) {
+      updateObjectsByIds([selectedObjects[0].id], (o) => { o.isMask = true; });
+      showToast('Camada marcada como máscara');
+      return;
+    }
+    const gid = uid('msk');
+    const maskId = selectedObjects[0].id;
+    updateObjectsByIds(selectedIds, (o) => {
+      o.groupId = gid;
+      if (o.id === maskId) o.isMask = true;
+      else o.maskId = maskId;
+    });
+    showToast('Máscara aplicada');
+  }, [selectedObjects, selectedIds, setPageObjects, updateObjectsByIds, showToast]);
+
+  const handleBooleanOp = useCallback(
+    (op: 'union' | 'subtract' | 'intersect' | 'exclude' | 'flatten' | 'release') => {
+      if (op === 'release') {
+        const first = selectedObjects[0];
+        if (!first?.parts?.length) return showToast('Selecione uma booleana');
+        const restored = first.parts.map((p) => ({
+          ...deepClone(p),
+          x: p.x + first.x,
+          y: p.y + first.y,
+        }));
+        setPageObjects((prev) => {
+          const i = prev.findIndex((o) => o.id === first.id);
+          if (i < 0) return prev;
+          const next = [...prev];
+          next.splice(i, 1, ...restored);
+          return next;
+        });
+        setSelectedIds(restored.map((r) => r.id));
+        showToast('Booleana separada');
+        return;
+      }
+
+      if (op === 'flatten') {
+        const first = selectedObjects[0];
+        if (!first?.shape) return showToast('Selecione um resultado booleano');
+        updateObjectsByIds([first.id], (o) => {
+          delete o.parts;
+          o.name = 'Vetor nivelado';
+        });
+        showToast('Forma nivelada');
+        return;
+      }
+
+      const shapes = selectedObjects.filter((o) => !['text', 'line', 'arrow', 'path', 'slice'].includes(o.type));
+      if (shapes.length < 2) return showToast('Selecione 2 ou mais formas');
+      const b = getBounds(shapes);
+      const paths = shapes.map((s) => shapeToSvgPathD(s, s.x - b.x, s.y - b.y));
+      const P = (d: string, fill = '#000') => `<path d="${d}" fill="${fill}"/>`;
+      let body = paths.map((d) => P(d)).join('');
+      if (op === 'subtract') {
+        body = `<mask id="m">${P(paths[0], '#fff')}${paths.slice(1).map((d) => P(d)).join('')}</mask><rect width="100%" height="100%" mask="url(#m)"/>`;
+      } else if (op === 'exclude') {
+        body = `<path fill-rule="evenodd" d="${paths.join('')}"/>`;
+      } else if (op === 'intersect') {
+        body =
+          paths.slice(1).map((d, i) => `<clipPath id="c${i}"><path d="${d}"/></clipPath>`).join('') +
+          paths.slice(1).reduce((inner, _, i) => `<g clip-path="url(#c${i})">${inner}</g>`, P(paths[0]));
+      }
+      const url = `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${b.w}" height="${b.h}" viewBox="0 0 ${b.w} ${b.h}" preserveAspectRatio="none">${body}</svg>`)}")`;
+      const labels: Record<string, string> = {
+        union: 'União',
+        subtract: 'Subtrair',
+        intersect: 'Interseção',
+        exclude: 'Excluir sobreposição',
+      };
+      const merged: CanvasObject = {
+        ...deepClone(shapes[0]),
+        id: uid('bool'),
+        type: 'rect',
+        name: labels[op] || 'Booleana',
+        x: b.x,
+        y: b.y,
+        w: b.w,
+        h: b.h,
+        radius: 0,
+        rotation: 0,
+        clip: null,
+        shape: url,
+        parts: shapes.map((s) => ({ ...deepClone(s), x: s.x - b.x, y: s.y - b.y })),
+      };
+      setPageObjects((prev) => {
+        const firstIdx = prev.findIndex((o) => o.id === shapes[0].id);
+        const removeSet = new Set(shapes.map((s) => s.id));
+        const next: CanvasObject[] = [];
+        prev.forEach((o, i) => {
+          if (i === firstIdx) next.push(merged);
+          else if (!removeSet.has(o.id)) next.push(o);
+        });
+        return next;
+      });
+      setSelectedIds([merged.id]);
+      showToast(`Booleana aplicada: ${labels[op]}`);
+    },
+    [selectedObjects, setPageObjects, updateObjectsByIds, showToast]
+  );
+
+  const handleAlign = useCallback(
+    (axis: 'left' | 'centerH' | 'right' | 'top' | 'centerV' | 'bottom') => {
+      if (!selectedObjects.length) return;
+      const ref =
+        selectedObjects.length >= 2
+          ? getBounds(selectedObjects)
+          : objects.find((o) => o.type === 'frame') || { x: 0, y: 0, w: 960, h: 580 };
+      setPageObjects((prev) => {
+        const copy = deepClone(prev);
+        const targets = copy.filter((o) => selectedIds.includes(o.id));
+        applyAlignment(targets, axis, ref);
+        return copy;
+      });
+    },
+    [selectedObjects, selectedIds, objects, setPageObjects]
+  );
+
+  const handleDistribute = useCallback(
+    (axis: 'x' | 'y') => {
+      if (selectedObjects.length < 3) return showToast('Selecione 3 ou mais camadas');
+      setPageObjects((prev) => {
+        const copy = deepClone(prev);
+        applyDistribution(
+          copy.filter((o) => selectedIds.includes(o.id)),
+          axis
+        );
+        return copy;
+      });
+    },
+    [selectedObjects, selectedIds, setPageObjects, showToast]
+  );
+
+  const startEditVector = useCallback(() => {
+    const o = selectedObjects[0];
+    if (!o || ['text', 'slice', 'frame', 'section', 'line', 'arrow', 'path'].includes(o.type)) {
+      showToast('Selecione uma forma ou vetor');
+      return;
+    }
+    let nodes: VectorNode[];
+    if (o.type === 'vector' && o.nodes?.length) {
+      nodes = o.nodes.map((n) => ({
+        x: o.x + n.x * o.w,
+        y: o.y + n.y * o.h,
+        hx: n.hx * o.w,
+        hy: n.hy * o.h,
+      }));
+    } else if (o.type === 'ellipse') {
+      const k = 0.5523;
+      const rx = o.w / 2;
+      const ry = o.h / 2;
+      nodes = [
+        [0, -1, 1, 0],
+        [1, 0, 0, 1],
+        [0, 1, -1, 0],
+        [-1, 0, 0, -1],
+      ].map(([a, b, c, d]) => ({
+        x: o.x + rx + a * rx,
+        y: o.y + ry + b * ry,
+        hx: c * rx * k,
+        hy: d * ry * k,
+      }));
+    } else {
+      const clip = buildObjectClip(o);
+      const pts = clip
+        ? clip.split(',').map((pair) => pair.trim().split(/\s+/).map((v) => parseFloat(v)))
+        : [
+            [0, 0],
+            [100, 0],
+            [100, 100],
+            [0, 100],
+          ];
+      nodes = pts.map(([px, py]) => ({
+        x: o.x + (px / 100) * o.w,
+        y: o.y + (py / 100) * o.h,
+        hx: 0,
+        hy: 0,
+      }));
+    }
+    setActiveTool('select');
+    setVectorEdit({ nodes, closed: o.type !== 'vector' || !!o.closed, targetId: o.id, activeIdx: -1 });
+  }, [selectedObjects, showToast]);
+
+  const finishVector = useCallback(
+    (state: VectorEditState) => {
+      setVectorEdit(null);
+      setActiveTool('select');
+      if (state.nodes.length < 2) return;
+      const allPts = state.nodes.flatMap((n) => [
+        [n.x, n.y],
+        [n.x + n.hx, n.y + n.hy],
+        [n.x - n.hx, n.y - n.hy],
+      ]);
+      const x = Math.min(...allPts.map((p) => p[0]));
+      const y = Math.min(...allPts.map((p) => p[1]));
+      const w = Math.max(8, Math.max(...allPts.map((p) => p[0])) - x);
+      const h = Math.max(8, Math.max(...allPts.map((p) => p[1])) - y);
+      const normNodes = state.nodes.map((n) => ({
+        x: (n.x - x) / w,
+        y: (n.y - y) / h,
+        hx: n.hx / w,
+        hy: n.hy / h,
+      }));
+
+      if (state.targetId) {
+        updateObjectsByIds([state.targetId], (o) => {
+          o.type = 'vector';
+          o.x = Math.round(x);
+          o.y = Math.round(y);
+          o.w = Math.round(w);
+          o.h = Math.round(h);
+          o.nodes = normNodes;
+          o.closed = state.closed;
+          o.clip = null;
+          o.shape = null;
+        });
+      } else {
+        addObject(
+          makeBaseObject({
+            type: 'vector',
+            name: 'Vetor',
+            x: Math.round(x),
+            y: Math.round(y),
+            w: Math.round(w),
+            h: Math.round(h),
+            nodes: normNodes,
+            closed: state.closed,
+            fill: { enabled: state.closed, color: '#0D99FF', opacity: state.closed ? 100 : 0, type: 'solid' },
+            stroke: { enabled: true, color: '#FFFFFF', width: 2, style: 'solid' },
+          })
+        );
+      }
+      showToast('Vetor salvo');
+    },
+    [addObject, updateObjectsByIds, showToast]
+  );
+
+  const loadImageFile = useCallback(
+    (file: File, wx = 320, wy = 220) => {
+      if (!file.type.startsWith('image/')) return;
+      const img = new Image();
+      const url = URL.createObjectURL(file);
+      img.onload = () => {
+        const k = Math.min(1, 1400 / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.width * k);
+        canvas.height = Math.round(img.height * k);
+        const ctx = canvas.getContext('2d');
+        ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const scale = Math.min(1, 460 / Math.max(1, canvas.width));
+        const w = Math.max(40, Math.round(canvas.width * scale));
+        const h = Math.max(40, Math.round(canvas.height * scale));
+        URL.revokeObjectURL(url);
+        addObject(
+          makeBaseObject({
+            type: 'rect',
+            name: file.name.replace(/\.[^.]+$/, '') || 'Imagem',
+            x: Math.round(wx - w / 2),
+            y: Math.round(wy - h / 2),
+            w,
+            h,
+            src: canvas.toDataURL('image/webp', 0.86),
+            fill: { enabled: false, color: '#000000', opacity: 0, type: 'solid' },
+          })
+        );
+        showToast('Imagem adicionada');
+      };
+      img.src = url;
+    },
+    [addObject, showToast]
+  );
+
+  const zoomToFit = useCallback(() => {
+    const visible = objects.filter((o) => o.visible);
+    if (!visible.length) {
+      setZoom(1);
+      setPanX(48);
+      setPanY(28);
+      return;
+    }
+    const b = getBounds(visible);
+    const vw = Math.max(300, window.innerWidth - 580);
+    const vh = Math.max(300, window.innerHeight - 100);
+    const nextZ = clamp(Math.min((vw - 80) / Math.max(1, b.w), (vh - 80) / Math.max(1, b.h)), 0.15, 2.5);
+    setZoom(nextZ);
+    setPanX(Math.round(vw / 2 - (b.x + b.w / 2) * nextZ));
+    setPanY(Math.round(vh / 2 - (b.y + b.h / 2) * nextZ));
+  }, [objects]);
+
+  const handleZoomAction = useCallback(
+    (action: 'in' | 'out' | 'fit' | '1') => {
+      if (action === 'in') setZoom((z) => clamp(z * 1.18, 0.1, 8));
+      else if (action === 'out') setZoom((z) => clamp(z / 1.18, 0.1, 8));
+      else if (action === 'fit') zoomToFit();
+      else {
+        setZoom(1);
+        setPanX(48);
+        setPanY(28);
+      }
+    },
+    [zoomToFit]
+  );
+
+  const handleSaveAsComponent = useCallback(() => {
+    if (!selectedObjects.length) return showToast('Selecione uma camada primeiro');
+    const obj = deepClone(selectedObjects[0]);
+    const comp: SavedComponent = {
+      id: uid('cmp'),
+      name: obj.name,
+      category: 'Salvo',
+      description: `${Math.round(obj.w)} × ${Math.round(obj.h)}`,
+      object: obj,
+    };
+    setWorkspace((ws) => ({
+      ...ws,
+      savedComponents: [comp, ...(ws.savedComponents || [])],
+    }));
+    showToast('Salvo nos Ativos');
+  }, [selectedObjects, showToast]);
+
+  const handleWrapSelection = useCallback(
+    (type: 'frame' | 'section') => {
+      if (!selectedObjects.length) return;
+      const b = getBounds(selectedObjects);
+      const pad = 24;
+      const wrapper = makeBaseObject({
+        type,
+        name: type === 'frame' ? 'Frame' : 'Seção',
+        x: b.x - pad,
+        y: b.y - pad,
+        w: b.w + pad * 2,
+        h: b.h + pad * 2,
+        radius: type === 'frame' ? 16 : 12,
+        fill: { enabled: true, color: type === 'frame' ? '#23232A' : '#27272A', opacity: 100, type: 'solid' },
+        stroke: { enabled: true, color: '#3F3F46', width: 1, style: 'solid' },
+      });
+      setPageObjects((prev) => {
+        const minIdx = Math.min(...selectedObjects.map((o) => prev.findIndex((p) => p.id === o.id)));
+        const next = [...prev];
+        next.splice(Math.max(0, minIdx), 0, wrapper);
+        return next;
+      });
+      setSelectedIds([wrapper.id]);
+      showToast(type === 'frame' ? 'Envolvido em Frame' : 'Envolvido em Seção');
+    },
+    [selectedObjects, setPageObjects, showToast]
+  );
+
+  const handleAutoLayoutToggle = useCallback(() => {
+    const first = selectedObjects[0];
+    if (first?.type === 'frame') {
+      updateObjectsByIds([first.id], (o) => {
+        if (o.autoLayout?.enabled) {
+          o.autoLayout = { ...o.autoLayout, enabled: false };
+        } else {
+          o.autoLayout = {
+            enabled: true,
+            direction: 'row',
+            gap: 12,
+            paddingX: 20,
+            paddingY: 20,
+            align: 'center',
+            justify: 'start',
+          };
+        }
+      });
+      showToast(first.autoLayout?.enabled ? 'Auto Layout desativado' : 'Auto Layout ativado');
+    } else if (selectedObjects.length >= 2) {
+      handleWrapSelection('frame');
+    } else {
+      showToast('Selecione um frame ou 2+ camadas');
+    }
+  }, [selectedObjects, updateObjectsByIds, handleWrapSelection, showToast]);
+
+  // Global keyboard shortcuts
+  useEffect(() => {
+    if (view !== 'editor') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target;
+      const typing =
+        target instanceof Element &&
+        !!target.closest('input, textarea, select, [contenteditable="true"]');
+      const mod = e.ctrlKey || e.metaKey;
+
+      if (mod && e.key === '/') {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
+      if (mod && e.key === '\\') {
+        e.preventDefault();
+        setUiHidden((v) => !v);
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveWorkspace(workspace);
+        showToast('Salvo localmente');
+        return;
+      }
+
+      if (typing) return;
+
+      if (e.key === '?' && !mod) {
+        e.preventDefault();
+        setShortcutsOpen((v) => !v);
+        return;
+      }
+
+      if (vectorEdit && (e.key === 'Enter' || e.key === 'Escape')) {
+        e.preventDefault();
+        finishVector(vectorEdit);
+        return;
+      }
+      if (e.key === 'Enter' && selectedObjects.length === 1 && !editingTextId) {
+        if (selectedObjects[0].type === 'text' && !selectedObjects[0].locked) {
+          e.preventDefault();
+          setEditingTextId(selectedObjects[0].id);
+        } else {
+          e.preventDefault();
+          startEditVector();
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        setShortcutsOpen(false);
+        setContextMenu(null);
+        setFileMenuOpen(false);
+        setFormatPainterArmed(false);
+        setSelectedIds([]);
+        setActiveTool('select');
+        return;
+      }
+      if (mod && e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); redo(); return; }
+      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+      if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
+      if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); return; }
+      if (mod && e.altKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        const src = selectedObjects[0];
+        if (src) {
+          setCopiedStyle(deepClone({
+            fill: src.fill,
+            stroke: src.stroke,
+            effects: src.effects,
+            opacity: src.opacity,
+            blendMode: src.blendMode,
+            radius: src.radius,
+            corners: src.corners,
+            cornerSmoothing: src.cornerSmoothing,
+            ts: src.ts,
+          }));
+          showToast('Estilo copiado');
+        }
+        return;
+      }
+      if (mod && e.altKey && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        if (copiedStyle && selectedIds.length) {
+          updateObjectsByIds(selectedIds, (o) => {
+            if (copiedStyle.fill) o.fill = deepClone(copiedStyle.fill);
+            if (copiedStyle.stroke) o.stroke = deepClone(copiedStyle.stroke);
+            if (copiedStyle.effects) o.effects = deepClone(copiedStyle.effects);
+            if (copiedStyle.opacity != null) o.opacity = copiedStyle.opacity;
+            if (copiedStyle.blendMode) o.blendMode = copiedStyle.blendMode;
+            if (copiedStyle.radius != null && o.type !== 'text') o.radius = copiedStyle.radius;
+            if (copiedStyle.corners && o.type !== 'text') o.corners = [...copiedStyle.corners];
+            if (copiedStyle.cornerSmoothing != null) o.cornerSmoothing = copiedStyle.cornerSmoothing;
+            if (copiedStyle.ts && o.type === 'text') o.ts = { ...(o.ts || {}), ...deepClone(copiedStyle.ts) };
+          });
+          showToast('Estilo colado');
+        }
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'c') { e.preventDefault(); copySelected(); return; }
+      if (mod && e.key.toLowerCase() === 'x') { e.preventDefault(); copySelected(); deleteSelected(); return; }
+      if (mod && e.key.toLowerCase() === 'v') { e.preventDefault(); pasteClipboard(); return; }
+      if (mod && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setSelectedIds(objects.filter((o) => !o.locked).map((o) => o.id));
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); handleGroupToggle(); return; }
+      if (mod && e.altKey && e.key.toLowerCase() === 'm') { e.preventDefault(); handleToggleMask(); return; }
+      if (mod && e.key === ']') { e.preventDefault(); layerOrder(e.shiftKey ? 'front' : 'up'); return; }
+      if (mod && e.key === '[') { e.preventDefault(); layerOrder(e.shiftKey ? 'back' : 'down'); return; }
+      if (mod && e.key === '=') { e.preventDefault(); handleZoomAction('in'); return; }
+      if (mod && e.key === '-') { e.preventDefault(); handleZoomAction('out'); return; }
+
+      if (e.altKey && e.shiftKey) {
+        const bMap: Record<string, 'union' | 'subtract' | 'intersect' | 'exclude' | 'flatten'> = {
+          KeyU: 'union',
+          KeyS: 'subtract',
+          KeyI: 'intersect',
+          KeyE: 'exclude',
+          KeyF: 'flatten',
+        };
+        if (bMap[e.code]) {
+          e.preventDefault();
+          handleBooleanOp(bMap[e.code]);
+          return;
+        }
+      }
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        if (vectorEdit) return;
+        deleteSelected();
+        return;
+      }
+
+      if (e.key.startsWith('Arrow') && selectedIds.length) {
+        if (vectorEdit) return;
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        updateObjectsByIds(selectedIds, (o) => {
+          if (o.locked) return;
+          if (e.key === 'ArrowLeft') o.x -= step;
+          if (e.key === 'ArrowRight') o.x += step;
+          if (e.key === 'ArrowUp') o.y -= step;
+          if (e.key === 'ArrowDown') o.y += step;
+        });
+        return;
+      }
+
+      if (e.shiftKey && !mod) {
+        if (e.code === 'KeyL') { setActiveTool('arrow'); return; }
+        if (e.code === 'KeyP') { setActiveTool('pencil'); return; }
+        if (e.code === 'KeyA') { handleAutoLayoutToggle(); return; }
+        if (e.code === 'KeyR') { setPrefs((p) => ({ ...p, showRulers: !p.showRulers })); return; }
+        if (e.code === 'KeyD') { setRightTab((t) => (t === 'inspect' ? 'design' : 'inspect')); return; }
+        if (e.code === 'KeyH') { updateObjectsByIds(selectedIds, (o) => { o.flipX = !o.flipX; }); return; }
+        if (e.code === 'KeyV') { updateObjectsByIds(selectedIds, (o) => { o.flipY = !o.flipY; }); return; }
+        if (e.code === 'Digit1') { zoomToFit(); return; }
+        if (e.code === 'Digit0') { handleZoomAction('1'); return; }
+        if (e.code === 'KeyG' && selectedObjects[0]?.type === 'frame') {
+          updateObjectsByIds([selectedObjects[0].id], (o) => {
+            o.layoutGrid = o.layoutGrid?.enabled
+              ? { ...o.layoutGrid, enabled: false }
+              : { enabled: true, type: 'columns', count: 12, gap: 16, margin: 24, color: '#FF3B6B', opacity: 14 };
+          });
+          return;
+        }
+        return;
+      }
+
+      if (!mod && !e.altKey) {
+        const toolMap: Record<string, ToolType> = {
+          v: 'select',
+          k: 'scale',
+          f: 'frame',
+          s: 'section',
+          r: 'rect',
+          o: 'ellipse',
+          l: 'line',
+          p: 'pen',
+          t: 'text',
+          c: 'comment',
+          b: 'brush',
+          m: 'measure',
+          e: 'eraser',
+          i: 'eyedropper',
+          z: 'zoom',
+          h: 'hand',
+        };
+        const mapped = toolMap[e.key.toLowerCase()];
+        if (mapped) setActiveTool(mapped);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    view,
+    workspace,
+    objects,
+    selectedIds,
+    selectedObjects,
+    editingTextId,
+    vectorEdit,
+    undo,
+    redo,
+    duplicateSelected,
+    copySelected,
+    deleteSelected,
+    pasteClipboard,
+    handleGroupToggle,
+    handleToggleMask,
+    handleBooleanOp,
+    layerOrder,
+    handleZoomAction,
+    handleAutoLayoutToggle,
+    startEditVector,
+    finishVector,
+    updateObjectsByIds,
+    zoomToFit,
+    showToast,
+  ]);
+
+  // Global paste image listener
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (view !== 'editor') return;
+      const files = e.clipboardData?.files;
+      if (files?.length) {
+        Array.from(files).forEach((f) => loadImageFile(f));
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [view, loadImageFile]);
+
+  const handleImportProjectFile = async (file: File) => {
+    const text = await file.text();
+    if (file.name.toLowerCase().endsWith('.json')) {
+      try {
+        const parsed = JSON.parse(text) as
+          | { version?: number; workspace?: WorkspaceState; prefs?: Partial<PlatformPrefs> }
+          | WorkspaceState
+          | ProjectItem;
+        if (
+          'workspace' in parsed &&
+          parsed.workspace &&
+          Array.isArray(parsed.workspace.projects)
+        ) {
+          setWorkspace(parsed.workspace);
+          saveWorkspace(parsed.workspace);
+          if (parsed.prefs && typeof parsed.prefs === 'object') {
+            setPrefs((prev) => {
+              const merged = { ...prev, ...parsed.prefs };
+              savePrefs(merged);
+              return merged;
+            });
+          }
+          showToast('Backup completo restaurado (projetos e preferências)');
+        } else if ('projects' in parsed && Array.isArray(parsed.projects)) {
+          setWorkspace(parsed);
+          saveWorkspace(parsed);
+          showToast('Backup restaurado');
+        } else if ('pages' in parsed && Array.isArray(parsed.pages)) {
+          const imported: ProjectItem = {
+            ...parsed,
+            id: uid('proj'),
+            updatedAt: Date.now(),
+            trashed: false,
+          };
+          setWorkspace((ws) => ({
+            ...ws,
+            activeProjectId: imported.id,
+            projects: [imported, ...ws.projects],
+          }));
+          setView('editor');
+          showToast('Projeto importado');
+        }
+      } catch {
+        showToast('Arquivo JSON inválido');
+      }
+    } else if (file.name.toLowerCase().endsWith('.svg')) {
+      const encoded = `data:image/svg+xml,${encodeURIComponent(text)}`;
+      addObject(
+        makeBaseObject({
+          type: 'rect',
+          name: file.name.replace(/\.svg$/i, ''),
+          x: 240,
+          y: 160,
+          w: 240,
+          h: 180,
+          src: encoded,
+          fill: { enabled: false, color: '#000', opacity: 0, type: 'solid' },
+        })
+      );
+      setView('editor');
+      showToast('SVG importado');
+    }
+  };
+
+  const commands: CommandItem[] = useMemo(
+    () => [
+      { id: 'home', label: 'Ir para Tela de Início', category: 'Navegação', run: () => setView('home') },
+      { id: 'settings', label: 'Abrir Configurações', category: 'Plataforma', run: () => setSettingsOpen(true) },
+      { id: 'shortcuts', label: 'Atalhos de teclado', category: 'Ajuda', shortcut: '?', run: () => setShortcutsOpen(true) },
+      {
+        id: 'download-full-zip',
+        label: 'Baixar código + dados completos (.zip)',
+        category: 'Plataforma',
+        run: () => {
+          void downloadFullSourceZip(workspace, prefs).then(({ fileCount }) => {
+            showToast(`Pacote completo baixado (${fileCount} arquivos)`);
+          });
+        },
+      },
+      { id: 'download-offline', label: 'Baixar cópia local offline (.html)', category: 'Plataforma', run: () => { downloadOfflineApp(workspace, prefs); showToast('Cópia offline baixada'); } },
+      { id: 'tool-select', label: 'Ferramenta Mover', category: 'Ferramentas', shortcut: 'V', run: () => setActiveTool('select') },
+      { id: 'tool-frame', label: 'Ferramenta Frame', category: 'Ferramentas', shortcut: 'F', run: () => setActiveTool('frame') },
+      { id: 'tool-rect', label: 'Ferramenta Retângulo', category: 'Ferramentas', shortcut: 'R', run: () => setActiveTool('rect') },
+      { id: 'tool-ellipse', label: 'Ferramenta Elipse', category: 'Ferramentas', shortcut: 'O', run: () => setActiveTool('ellipse') },
+      { id: 'tool-star', label: 'Ferramenta Estrela', category: 'Ferramentas', run: () => setActiveTool('star') },
+      { id: 'tool-pen', label: 'Ferramenta Caneta vetorial', category: 'Ferramentas', shortcut: 'P', run: () => setActiveTool('pen') },
+      { id: 'tool-pencil', label: 'Ferramenta Lápis mão livre', category: 'Ferramentas', shortcut: 'Shift+P', run: () => setActiveTool('pencil') },
+      { id: 'tool-text', label: 'Ferramenta Texto', category: 'Ferramentas', shortcut: 'T', run: () => setActiveTool('text') },
+      { id: 'toggle-rulers', label: 'Mostrar/ocultar réguas', category: 'Visualizar', shortcut: 'Shift+R', run: () => setPrefs((p) => ({ ...p, showRulers: !p.showRulers })) },
+      { id: 'toggle-ui', label: 'Mostrar/ocultar painéis', category: 'Visualizar', shortcut: 'Ctrl+\\', run: () => setUiHidden((v) => !v) },
+      { id: 'zoom-fit', label: 'Ajustar à tela', category: 'Visualizar', shortcut: 'Shift+1', run: zoomToFit },
+      { id: 'glass', label: 'Adicionar efeito Vidro Líquido', category: 'Efeitos', run: () => updateObjectsByIds(selectedIds, (o) => { o.effects = [...o.effects, createDefaultEffect('glass')]; }) },
+      { id: 'auto-layout', label: 'Alternar Auto Layout', category: 'Layout', shortcut: 'Shift+A', run: handleAutoLayoutToggle },
+      { id: 'group', label: 'Agrupar / Desagrupar', category: 'Camadas', shortcut: 'Ctrl+G', run: handleGroupToggle },
+      { id: 'bool-union', label: 'Booleana: União', category: 'Formas', shortcut: 'Alt+Shift+U', run: () => handleBooleanOp('union') },
+      { id: 'bool-sub', label: 'Booleana: Subtrair', category: 'Formas', shortcut: 'Alt+Shift+S', run: () => handleBooleanOp('subtract') },
+      { id: 'export-svg', label: 'Exportar seleção em SVG', category: 'Exportar', run: () => exportObjectsToSVG(selectedObjects.length ? selectedObjects : objects, activeProject?.name || 'design') },
+      { id: 'export-png', label: 'Exportar seleção em PNG 2x', category: 'Exportar', run: () => { void exportObjectsToPNG(selectedObjects.length ? selectedObjects : objects, activeProject?.name || 'design', 2); } },
+      { id: 'present', label: 'Iniciar Apresentação / Protótipo', category: 'Protótipo', run: () => setPresentOpen(true) },
+    ],
+    [workspace, prefs, zoomToFit, updateObjectsByIds, selectedIds, handleAutoLayoutToggle, handleGroupToggle, handleBooleanOp, selectedObjects, objects, activeProject, showToast]
+  );
+
+  const cropTarget = useMemo(
+    () => objects.find((o) => o.id === cropTargetId) || null,
+    [objects, cropTargetId]
+  );
+
+  return (
+    <div
+      className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--bg-app)] text-[var(--text)]"
+      onClick={() => {
+        if (fileMenuOpen) setFileMenuOpen(false);
+        if (contextMenu) setContextMenu(null);
+      }}
+    >
+      {/* Hidden File Inputs */}
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".json,.svg"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleImportProjectFile(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={backupInputRef}
+        type="file"
+        accept=".json"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) void handleImportProjectFile(f);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files) {
+            Array.from(e.target.files).forEach((f) => loadImageFile(f));
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {view === 'home' ? (
+        <HomeView
+          projects={workspace.projects}
+          activeProjectId={activeProject?.id || null}
+          onOpenProject={(id) => {
+            setWorkspace((ws) => ({ ...ws, activeProjectId: id }));
+            setSelectedIds([]);
+            setView('editor');
+          }}
+          onNewDesign={(templateId) => {
+            const np = createNewProject(
+              templateId ? `Novo ${templateId.replace(/-/g, ' ')}` : 'Novo Design',
+              'design',
+              templateId
+            );
+            setWorkspace((ws) => ({
+              ...ws,
+              activeProjectId: np.id,
+              projects: [np, ...ws.projects],
+            }));
+            setSelectedIds([]);
+            setView('editor');
+          }}
+          onNewFigJam={() => {
+            const np = createNewProject('Novo Quadro', 'figjam', 'sticky-board');
+            setWorkspace((ws) => ({
+              ...ws,
+              activeProjectId: np.id,
+              projects: [np, ...ws.projects],
+            }));
+            setSelectedIds([]);
+            setView('editor');
+          }}
+          onImport={() => importInputRef.current?.click()}
+          onToggleFavorite={(id) =>
+            setWorkspace((ws) => ({
+              ...ws,
+              projects: ws.projects.map((p) => (p.id === id ? { ...p, favorite: !p.favorite } : p)),
+            }))
+          }
+          onDuplicate={(id) => {
+            const src = workspace.projects.find((p) => p.id === id);
+            if (!src) return;
+            const copy: ProjectItem = {
+              ...deepClone(src),
+              id: uid('proj'),
+              name: `${src.name} (Cópia)`,
+              updatedAt: Date.now(),
+            };
+            setWorkspace((ws) => ({ ...ws, projects: [copy, ...ws.projects] }));
+            showToast('Projeto duplicado');
+          }}
+          onTrash={(id) =>
+            setWorkspace((ws) => ({
+              ...ws,
+              projects: ws.projects.map((p) => (p.id === id ? { ...p, trashed: true } : p)),
+            }))
+          }
+          onRestore={(id) =>
+            setWorkspace((ws) => ({
+              ...ws,
+              projects: ws.projects.map((p) => (p.id === id ? { ...p, trashed: false } : p)),
+            }))
+          }
+          onDeleteForever={(id) =>
+            setWorkspace((ws) => ({
+              ...ws,
+              projects: ws.projects.filter((p) => p.id !== id),
+            }))
+          }
+          onRename={(id, name) =>
+            setWorkspace((ws) => ({
+              ...ws,
+              projects: ws.projects.map((p) => (p.id === id ? { ...p, name, updatedAt: Date.now() } : p)),
+            }))
+          }
+          onOpenSettings={() => setSettingsOpen(true)}
+          onBackToEditor={() => setView('editor')}
+        />
+      ) : (
+        <div className="h-screen w-screen flex flex-col overflow-hidden">
+          {/* Compact UI3 Top Header */}
+          <header className="h-11 bg-[var(--bg-panel)] border-b border-[var(--border)] flex items-center justify-between px-3 shrink-0 z-40 no-select">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setView('home')}
+                aria-label="Voltar para Tela de Início"
+                className="h-7 px-2 rounded-md hover:bg-[var(--bg-input)] flex items-center gap-1.5 text-[11px] font-medium whitespace-nowrap"
+              >
+                <Home className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Início</span>
+              </button>
+
+              <EditorMenuBar
+                groups={[
+                  {
+                    id: 'file',
+                    label: 'Arquivo',
+                    items: [
+                      { label: 'Tela de Início', onSelect: () => setView('home') },
+                      {
+                        label: 'Novo design',
+                        onSelect: () => {
+                          const np = createNewProject('Novo Design', 'design', 'liquid-glass');
+                          setWorkspace((ws) => ({ ...ws, activeProjectId: np.id, projects: [np, ...ws.projects] }));
+                          setSelectedIds([]);
+                        },
+                      },
+                      null,
+                      { label: 'Importar (.json / .svg)', onSelect: () => importInputRef.current?.click() },
+                      { label: 'Salvar projeto (.json)', onSelect: () => activeProject && exportProjectJSON(activeProject) },
+                      { label: 'Configurações da plataforma', onSelect: () => setSettingsOpen(true) },
+                    ],
+                  },
+                  {
+                    id: 'edit',
+                    label: 'Editar',
+                    items: [
+                      { label: 'Desfazer', shortcut: 'Ctrl+Z', onSelect: undo },
+                      { label: 'Refazer', shortcut: 'Ctrl+Y', onSelect: redo },
+                      null,
+                      { label: 'Copiar', shortcut: 'Ctrl+C', disabled: !selectedIds.length, onSelect: copySelected },
+                      { label: 'Colar', shortcut: 'Ctrl+V', disabled: !clipboard, onSelect: pasteClipboard },
+                      { label: 'Duplicar', shortcut: 'Ctrl+D', disabled: !selectedIds.length, onSelect: duplicateSelected },
+                      {
+                        label: 'Copiar estilo',
+                        shortcut: 'Ctrl+Alt+C',
+                        disabled: !selectedObjects.length,
+                        onSelect: () => {
+                          const src = selectedObjects[0];
+                          if (!src) return;
+                          setCopiedStyle(deepClone({
+                            fill: src.fill,
+                            stroke: src.stroke,
+                            effects: src.effects,
+                            opacity: src.opacity,
+                            blendMode: src.blendMode,
+                            radius: src.radius,
+                            corners: src.corners,
+                            cornerSmoothing: src.cornerSmoothing,
+                            ts: src.ts,
+                          }));
+                          showToast('Estilo copiado');
+                        },
+                      },
+                      {
+                        label: 'Colar estilo',
+                        shortcut: 'Ctrl+Alt+V',
+                        disabled: !copiedStyle || !selectedIds.length,
+                        onSelect: () => {
+                          if (!copiedStyle || !selectedIds.length) return;
+                          updateObjectsByIds(selectedIds, (o) => {
+                            if (copiedStyle.fill) o.fill = deepClone(copiedStyle.fill);
+                            if (copiedStyle.stroke) o.stroke = deepClone(copiedStyle.stroke);
+                            if (copiedStyle.effects) o.effects = deepClone(copiedStyle.effects);
+                            if (copiedStyle.opacity != null) o.opacity = copiedStyle.opacity;
+                            if (copiedStyle.blendMode) o.blendMode = copiedStyle.blendMode;
+                            if (copiedStyle.radius != null && o.type !== 'text') o.radius = copiedStyle.radius;
+                            if (copiedStyle.ts && o.type === 'text') o.ts = { ...(o.ts || {}), ...deepClone(copiedStyle.ts) };
+                          });
+                          showToast('Estilo colado');
+                        },
+                      },
+                      null,
+                      { label: 'Excluir seleção', shortcut: 'Del', disabled: !selectedIds.length, onSelect: deleteSelected },
+                    ],
+                  },
+                  {
+                    id: 'view',
+                    label: 'Visualizar',
+                    items: [
+                      { label: 'Ajustar à tela', shortcut: 'Shift+1', onSelect: zoomToFit },
+                      { label: 'Zoom 100%', shortcut: 'Shift+0', onSelect: () => handleZoomAction('1') },
+                      { label: 'Aproximar', shortcut: 'Ctrl++', onSelect: () => handleZoomAction('in') },
+                      { label: 'Afastar', shortcut: 'Ctrl+-', onSelect: () => handleZoomAction('out') },
+                      null,
+                      { label: prefs.showRulers ? 'Ocultar réguas' : 'Mostrar réguas', shortcut: 'Shift+R', onSelect: () => setPrefs((p) => ({ ...p, showRulers: !p.showRulers })) },
+                      { label: uiHidden ? 'Mostrar interface' : 'Ocultar interface', shortcut: 'Ctrl+\\', onSelect: () => setUiHidden((v) => !v) },
+                      { label: rightTab === 'inspect' ? 'Modo Design' : 'Modo Dev / Inspecionar', shortcut: 'Shift+D', onSelect: () => setRightTab((t) => (t === 'inspect' ? 'design' : 'inspect')) },
+                    ],
+                  },
+                  {
+                    id: 'object',
+                    label: 'Objeto',
+                    items: [
+                      { label: 'Agrupar / Desagrupar', shortcut: 'Ctrl+G', disabled: !selectedIds.length, onSelect: handleGroupToggle },
+                      { label: 'Auto Layout', shortcut: 'Shift+A', disabled: !selectedIds.length, onSelect: handleAutoLayoutToggle },
+                      { label: 'Usar / Soltar máscara', shortcut: 'Ctrl+Alt+M', disabled: !selectedIds.length, onSelect: handleToggleMask },
+                      null,
+                      { label: 'Trazer para frente', shortcut: 'Ctrl+Shift+]', disabled: !selectedIds.length, onSelect: () => layerOrder('front') },
+                      { label: 'Enviar para trás', shortcut: 'Ctrl+Shift+[', disabled: !selectedIds.length, onSelect: () => layerOrder('back') },
+                      { label: 'Girar 90°', disabled: !selectedIds.length, onSelect: () => updateObjectsByIds(selectedIds, (o) => { o.rotation = ((o.rotation || 0) + 90) % 360; }) },
+                      { label: 'Inverter horizontal', shortcut: 'Shift+H', disabled: !selectedIds.length, onSelect: () => updateObjectsByIds(selectedIds, (o) => { o.flipX = !o.flipX; }) },
+                      { label: 'Inverter vertical', shortcut: 'Shift+V', disabled: !selectedIds.length, onSelect: () => updateObjectsByIds(selectedIds, (o) => { o.flipY = !o.flipY; }) },
+                    ],
+                  },
+                  {
+                    id: 'vector',
+                    label: 'Vetor',
+                    items: [
+                      { label: 'Editar nós e curvas Bézier', shortcut: 'Enter', disabled: selectedIds.length !== 1, onSelect: startEditVector },
+                      { label: 'Ferramenta Caneta', shortcut: 'P', onSelect: () => setActiveTool('pen') },
+                      { label: 'Ferramenta Lápis', shortcut: 'Shift+P', onSelect: () => setActiveTool('pencil') },
+                      null,
+                      { label: 'União booleana', shortcut: 'Alt+Shift+U', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('union') },
+                      { label: 'Subtrair', shortcut: 'Alt+Shift+S', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('subtract') },
+                      { label: 'Interseção', shortcut: 'Alt+Shift+I', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('intersect') },
+                      { label: 'Excluir sobreposição', shortcut: 'Alt+Shift+E', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('exclude') },
+                      { label: 'Nivelar (Flatten)', shortcut: 'Alt+Shift+F', disabled: !selectedIds.length, onSelect: () => handleBooleanOp('flatten') },
+                    ],
+                  },
+                  {
+                    id: 'export',
+                    label: 'Exportar',
+                    items: [
+                      { label: 'Exportar SVG', onSelect: () => exportObjectsToSVG(selectedObjects.length ? selectedObjects : objects, activeProject?.name || 'design') },
+                      { label: 'Exportar PNG 2x', onSelect: () => { void exportObjectsToPNG(selectedObjects.length ? selectedObjects : objects, activeProject?.name || 'design', 2); } },
+                      {
+                        label: `Exportar todos os Slices (${objects.filter((o) => o.type === 'slice').length})`,
+                        disabled: objects.filter((o) => o.type === 'slice').length === 0,
+                        onSelect: () => {
+                          void exportAllSlicesZip(objects, activeProject?.name || 'design').then((n) => {
+                            showToast(n ? `${n} slice(s) exportados em .zip` : 'Nenhum slice encontrado');
+                          });
+                        },
+                      },
+                      null,
+                      { label: 'Baixar código + dados (.zip)', onSelect: () => { void downloadFullSourceZip(workspace, prefs).then(({ fileCount }) => showToast(`Pacote completo baixado (${fileCount} arquivos)`)); } },
+                    ],
+                  },
+                  {
+                    id: 'help',
+                    label: 'Ajuda',
+                    items: [
+                      { label: 'Ações rápidas', shortcut: 'Ctrl+/', onSelect: () => setPaletteOpen(true) },
+                      { label: 'Atalhos de teclado', shortcut: '?', onSelect: () => setShortcutsOpen(true) },
+                    ],
+                  },
+                ] satisfies MenuGroup[]}
+              />
+            </div>
+
+            {/* Center Editable Project Title */}
+            <input
+              type="text"
+              aria-label="Nome do projeto"
+              value={activeProject?.name || ''}
+              onChange={(e) => {
+                const name = e.target.value;
+                setWorkspace((ws) => ({
+                  ...ws,
+                  projects: ws.projects.map((p) =>
+                    p.id === activeProject?.id ? { ...p, name, updatedAt: Date.now() } : p
+                  ),
+                }));
+              }}
+              className="bg-transparent hover:bg-[var(--bg-input)] focus:bg-[var(--bg-app)] border border-transparent focus:border-[var(--accent)] rounded px-2.5 py-0.5 text-center text-[12px] font-semibold outline-none w-48 sm:w-64 transition-colors"
+            />
+
+            {/* Right Controls */}
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                aria-label="Desfazer (Ctrl+Z)"
+                title="Desfazer (Ctrl+Z)"
+                onClick={undo}
+                className="w-7 h-7 rounded-md hover:bg-[var(--bg-input)] flex items-center justify-center text-[var(--text-sec)] hover:text-[var(--text)]"
+              >
+                <Undo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Refazer (Ctrl+Y)"
+                title="Refazer (Ctrl+Y)"
+                onClick={redo}
+                className="w-7 h-7 rounded-md hover:bg-[var(--bg-input)] flex items-center justify-center text-[var(--text-sec)] hover:text-[var(--text)]"
+              >
+                <Redo2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Atalhos de teclado"
+                title="Atalhos de teclado (?)"
+                onClick={() => setShortcutsOpen(true)}
+                className="w-7 h-7 rounded-md hover:bg-[var(--bg-input)] flex items-center justify-center text-[var(--text-sec)] hover:text-[var(--text)]"
+              >
+                <Keyboard className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Configurações"
+                title="Configurações"
+                onClick={() => setSettingsOpen(true)}
+                className="w-7 h-7 rounded-md hover:bg-[var(--bg-input)] flex items-center justify-center text-[var(--text-sec)] hover:text-[var(--text)]"
+              >
+                <Settings className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Apresentar protótipo"
+                title="Apresentar protótipo"
+                onClick={() => setPresentOpen(true)}
+                className="w-7 h-7 rounded-md hover:bg-[var(--bg-input)] flex items-center justify-center text-[var(--text-sec)] hover:text-[var(--text)]"
+              >
+                <Play className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  exportObjectsToSVG(selectedObjects.length ? selectedObjects : objects, activeProject?.name || 'design');
+                  showToast('SVG exportado');
+                }}
+                className="ml-1 h-7 px-3 rounded-md text-white text-[11px] font-semibold whitespace-nowrap shrink-0"
+                style={{ backgroundColor: 'var(--accent)' }}
+              >
+                Exportar
+              </button>
+            </div>
+          </header>
+
+          {/* Main Workspace */}
+          <div className="flex-1 flex min-h-0 overflow-hidden relative">
+            {!uiHidden && activeProject && activePage && (
+              <LeftPanel
+                pages={activeProject.pages}
+                activePageId={activePage.id}
+                objects={objects}
+                selectedIds={selectedIds}
+                savedComponents={workspace.savedComponents || []}
+                onSelectPage={(pgId) => {
+                  setWorkspace((ws) => ({
+                    ...ws,
+                    projects: ws.projects.map((p) =>
+                      p.id === activeProject.id ? { ...p, activePageId: pgId } : p
+                    ),
+                  }));
+                  setSelectedIds([]);
+                }}
+                onAddPage={() => {
+                  const newPg = {
+                    id: uid('pg'),
+                    name: `Página ${activeProject.pages.length + 1}`,
+                    objects: [],
+                    guides: [],
+                  };
+                  setWorkspace((ws) => ({
+                    ...ws,
+                    projects: ws.projects.map((p) =>
+                      p.id === activeProject.id
+                        ? { ...p, activePageId: newPg.id, pages: [...p.pages, newPg] }
+                        : p
+                    ),
+                  }));
+                  setSelectedIds([]);
+                }}
+                onRenamePage={(pgId, name) =>
+                  setWorkspace((ws) => ({
+                    ...ws,
+                    projects: ws.projects.map((p) =>
+                      p.id === activeProject.id
+                        ? { ...p, pages: p.pages.map((pg) => (pg.id === pgId ? { ...pg, name } : pg)) }
+                        : p
+                    ),
+                  }))
+                }
+                onSelectObjects={setSelectedIds}
+                onToggleVisible={(id) => updateObjectsByIds([id], (o) => { o.visible = !o.visible; })}
+                onToggleLocked={(id) => updateObjectsByIds([id], (o) => { o.locked = !o.locked; })}
+                onDeleteObject={(id) => {
+                  setPageObjects((prev) => prev.filter((o) => o.id !== id));
+                  setSelectedIds((prev) => prev.filter((sid) => sid !== id));
+                }}
+                onRenameObject={(id, name) => updateObjectsByIds([id], (o) => { o.name = name; })}
+                onLayerMove={(dir) => layerOrder(dir)}
+                onReorderLayer={(dragId, targetId) => {
+                  setPageObjects((prev) => {
+                    const arr = [...prev];
+                    const from = arr.findIndex((o) => o.id === dragId);
+                    const to = arr.findIndex((o) => o.id === targetId);
+                    if (from < 0 || to < 0) return arr;
+                    const [moved] = arr.splice(from, 1);
+                    arr.splice(to, 0, moved);
+                    return arr;
+                  });
+                }}
+                onInsertAsset={(assetId) => {
+                  const asset = BUILTIN_ASSETS.find((a) => a.id === assetId);
+                  if (!asset) return;
+                  addObject(asset.build(Math.round(280 - panX * 0.2), Math.round(180 - panY * 0.2)));
+                  showToast(`${asset.name} inserido`);
+                }}
+                onInsertSavedComponent={(comp) => {
+                  addObject({ ...deepClone(comp.object), id: uid('obj'), x: 260, y: 180 });
+                  showToast(`${comp.name} inserido`);
+                }}
+                onDeleteSavedComponent={(compId) =>
+                  setWorkspace((ws) => ({
+                    ...ws,
+                    savedComponents: (ws.savedComponents || []).filter((c) => c.id !== compId),
+                  }))
+                }
+                onSaveSelectionAsComponent={handleSaveAsComponent}
+                onApplyColorSwatch={(hex) => {
+                  if (!selectedIds.length) {
+                    showToast('Selecione uma camada para aplicar a cor');
+                    return;
+                  }
+                  updateObjectsByIds(selectedIds, (o) => {
+                    o.fill = { ...o.fill, enabled: true, type: 'solid', color: hex, opacity: o.fill.opacity || 100 };
+                  });
+                  showToast(`Cor ${hex} aplicada`);
+                }}
+                onApplyGradientPreset={(c1, c2, angle) => {
+                  if (!selectedIds.length) {
+                    showToast('Selecione uma camada para aplicar o gradiente');
+                    return;
+                  }
+                  updateObjectsByIds(selectedIds, (o) => {
+                    o.fill = { ...o.fill, enabled: true, type: 'linear', color: c1, color2: c2, angle, opacity: 100 };
+                  });
+                  showToast('Gradiente aplicado');
+                }}
+                onApplyStylePreset={(effects) => {
+                  if (!selectedIds.length) {
+                    showToast('Selecione uma camada para aplicar o estilo');
+                    return;
+                  }
+                  updateObjectsByIds(selectedIds, (o) => {
+                    o.effects = deepClone(effects);
+                  });
+                  showToast('Estilo aplicado');
+                }}
+                onInsertFramePreset={({ label, w, h }) => {
+                  const centerX = Math.round((window.innerWidth * 0.5 - panX) / Math.max(0.2, zoom) - w / 2);
+                  const centerY = Math.round((window.innerHeight * 0.5 - panY) / Math.max(0.2, zoom) - h / 2);
+                  addObject(
+                    makeBaseObject({
+                      type: 'frame',
+                      name: label,
+                      x: centerX,
+                      y: centerY,
+                      w,
+                      h,
+                      clipContent: true,
+                      fill: { enabled: true, color: '#FFFFFF', opacity: 100, type: 'solid' },
+                    })
+                  );
+                  showToast(`Prancheta ${label} inserida`);
+                }}
+              />
+            )}
+
+            {/* Infinite Canvas Stage */}
+            <div className="flex-1 relative flex min-w-0">
+              <CanvasStage
+                objects={objects}
+                guides={guides}
+                selectedIds={selectedIds}
+                activeTool={activeTool}
+                zoom={zoom}
+                panX={panX}
+                panY={panY}
+                gridStyle={prefs.gridStyle}
+                showRulers={prefs.showRulers}
+                snapEnabled={prefs.snapEnabled}
+                snapThreshold={prefs.snapThreshold}
+                showSmartDistances={prefs.showSmartDistances}
+                highQualityGlassWhileDragging={prefs.highQualityGlassWhileDragging}
+                defaultFont={prefs.defaultFont}
+                vectorEdit={vectorEdit}
+                editingTextId={editingTextId}
+                onSetEditingTextId={setEditingTextId}
+                onSetVectorEdit={setVectorEdit}
+                onFinishVector={finishVector}
+                onSetView={(z, px, py) => {
+                  setZoom(z);
+                  setPanX(px);
+                  setPanY(py);
+                }}
+                onSetTool={setActiveTool}
+                onSelectObjects={setSelectedIds}
+                onAddObject={addObject}
+                onUpdateObjects={updateObjectsByIds}
+                onCommitHistory={commitHistory}
+                onOpenContextMenu={(x, y, targetId) => {
+                  if (targetId && !selectedIds.includes(targetId)) {
+                    setSelectedIds([targetId]);
+                  }
+                  setContextMenu({ x, y });
+                }}
+                onDropImageFiles={(files, wx, wy) => {
+                  Array.from(files).forEach((f) => loadImageFile(f, wx, wy));
+                }}
+                formatPainterArmed={formatPainterArmed}
+                onApplyFormatPainter={(targetId) => {
+                  if (!copiedStyle) {
+                    setFormatPainterArmed(false);
+                    return;
+                  }
+                  updateObjectsByIds([targetId], (o) => {
+                    if (o.locked) return;
+                    if (copiedStyle.fill) o.fill = deepClone(copiedStyle.fill);
+                    if (copiedStyle.stroke) o.stroke = deepClone(copiedStyle.stroke);
+                    if (copiedStyle.effects) o.effects = deepClone(copiedStyle.effects);
+                    if (copiedStyle.opacity != null) o.opacity = copiedStyle.opacity;
+                    if (copiedStyle.blendMode) o.blendMode = copiedStyle.blendMode;
+                    if (copiedStyle.radius != null && o.type !== 'text') o.radius = copiedStyle.radius;
+                    if (copiedStyle.corners && o.type !== 'text') o.corners = [...copiedStyle.corners];
+                    if (copiedStyle.cornerSmoothing != null) o.cornerSmoothing = copiedStyle.cornerSmoothing;
+                    if (copiedStyle.ts && o.type === 'text') o.ts = { ...(o.ts || {}), ...deepClone(copiedStyle.ts) };
+                  }, true);
+                  setSelectedIds([targetId]);
+                  setFormatPainterArmed(false);
+                  showToast('Estilo aplicado');
+                }}
+                onDeleteObjectById={(id) => {
+                  const target = objects.find((o) => o.id === id);
+                  if (!target || target.locked) return;
+                  setPageObjects((prev) => prev.filter((o) => o.id !== id), true);
+                  setSelectedIds((prev) => prev.filter((x) => x !== id));
+                  showToast(`${target.name} excluído`);
+                }}
+              />
+
+              {/* UI3 Floating Bottom Toolbar Dock — All Tools Inside! */}
+              <ToolbarDock
+                activeTool={activeTool}
+                devMode={rightTab === 'inspect'}
+                formatPainterArmed={formatPainterArmed}
+                onSelectTool={(tool) => {
+                  setFormatPainterArmed(false);
+                  setActiveTool(tool);
+                }}
+                onInsertUiKitItem={(presetId) => {
+                  const kit = UI_KIT_PRESETS.find((k) => k.id === presetId);
+                  if (!kit) return;
+                  const items = kit.build(280, 180, prefs.accent);
+                  setPageObjects((prev) => [...prev, ...items], true);
+                  setSelectedIds(items.map((it) => it.id));
+                  setActiveTool('select');
+                  showToast(`${kit.label} adicionado`);
+                }}
+                onToggleFormatPainter={() => {
+                  if (formatPainterArmed) {
+                    setFormatPainterArmed(false);
+                    return;
+                  }
+                  const src = selectedObjects[0];
+                  if (!src) {
+                    showToast('Selecione uma camada para copiar o estilo');
+                    return;
+                  }
+                  setCopiedStyle(deepClone({
+                    fill: src.fill,
+                    stroke: src.stroke,
+                    effects: src.effects,
+                    opacity: src.opacity,
+                    blendMode: src.blendMode,
+                    radius: src.radius,
+                    corners: src.corners,
+                    cornerSmoothing: src.cornerSmoothing,
+                    ts: src.ts,
+                  }));
+                  setFormatPainterArmed(true);
+                  showToast('Clique em outra camada para aplicar o estilo');
+                }}
+                onInsertShapePreset={(presetKey) => {
+                  const preset = SHAPE_PRESETS[presetKey];
+                  if (!preset) return;
+                  addObject(
+                    makeBaseObject({
+                      type: preset.innerRatio ? 'star' : 'polygon',
+                      name: preset.label,
+                      x: 320,
+                      y: 200,
+                      w: 140,
+                      h: 140,
+                      sides: preset.sides,
+                      innerRatio: preset.innerRatio,
+                      clip: preset.clip,
+                      shapePreset: presetKey,
+                      fill: { enabled: true, color: prefs.accent, opacity: 100, type: 'solid' },
+                    })
+                  );
+                  showToast(`${preset.label} adicionado`);
+                }}
+                onPickImage={() => imageInputRef.current?.click()}
+                onInsertStickyNote={() => {
+                  addObject(
+                    makeBaseObject({
+                      type: 'rect',
+                      name: 'Nota adesiva',
+                      x: 300,
+                      y: 190,
+                      w: 180,
+                      h: 180,
+                      radius: 8,
+                      fill: { enabled: true, color: '#FDE047', opacity: 100, type: 'solid' },
+                      effects: [createDefaultEffect('drop-shadow')],
+                    })
+                  );
+                  showToast('Nota adesiva adicionada');
+                }}
+                onOpenCommandPalette={() => setPaletteOpen(true)}
+                onToggleDevMode={() => setRightTab((t) => (t === 'inspect' ? 'design' : 'inspect'))}
+              />
+            </div>
+
+            {!uiHidden && activeProject && (
+              <RightInspector
+                tab={rightTab}
+                onChangeTab={setRightTab}
+                zoom={zoom}
+                onZoomAction={handleZoomAction}
+                pages={activeProject.pages}
+                selectedObjects={selectedObjects}
+                allObjects={objects}
+                onUpdateObjects={updateObjectsByIds}
+                onAlign={handleAlign}
+                onDistribute={handleDistribute}
+                onBooleanOp={handleBooleanOp}
+                onToggleMask={handleToggleMask}
+                onGroupToggle={handleGroupToggle}
+                onEditVector={startEditVector}
+                onCropImage={() => {
+                  if (selectedObjects[0]?.src) setCropTargetId(selectedObjects[0].id);
+                  else showToast('Selecione uma imagem');
+                }}
+                onDuplicateGrid={() => {
+                  if (!selectedObjects.length) return;
+                  const b = getBounds(selectedObjects);
+                  const extras: CanvasObject[] = [];
+                  for (let r = 0; r < 3; r++) {
+                    for (let c = 0; c < 3; c++) {
+                      if (r === 0 && c === 0) continue;
+                      selectedObjects.forEach((o) => {
+                        extras.push({
+                          ...deepClone(o),
+                          id: uid('obj'),
+                          groupId: undefined,
+                          x: o.x + c * (b.w + 16),
+                          y: o.y + r * (b.h + 16),
+                        });
+                      });
+                    }
+                  }
+                  setPageObjects((prev) => [...prev, ...extras]);
+                  showToast('Grade 3×3 criada');
+                }}
+                onMatchSize={() => {
+                  if (selectedObjects.length < 2) return showToast('Selecione 2+ camadas');
+                  const { w, h } = selectedObjects[0];
+                  updateObjectsByIds(
+                    selectedIds.slice(1),
+                    (o) => {
+                      o.w = w;
+                      o.h = h;
+                    }
+                  );
+                }}
+                onSwapColors={() =>
+                  updateObjectsByIds(selectedIds, (o) => {
+                    const tmp = o.fill.color;
+                    o.fill.color = o.stroke.color;
+                    o.stroke.color = tmp;
+                  })
+                }
+                onExportSVG={() => {
+                  exportObjectsToSVG(
+                    selectedObjects.length ? selectedObjects : objects,
+                    activeProject.name
+                  );
+                  showToast('SVG exportado');
+                }}
+                onExportPNG={() => {
+                  void exportObjectsToPNG(
+                    selectedObjects.length ? selectedObjects : objects,
+                    activeProject.name,
+                    2
+                  ).then((ok) => showToast(ok ? 'PNG 2x exportado' : 'Falha ao exportar PNG'));
+                }}
+                onExportAllSlices={() => {
+                  void exportAllSlicesZip(objects, activeProject.name).then((n) => {
+                    showToast(n ? `${n} arquivo(s) de slice exportados em .zip` : 'Nenhum slice nesta página');
+                  });
+                }}
+                sliceCount={objects.filter((o) => o.type === 'slice').length}
+                hasCopiedStyle={!!copiedStyle}
+                onCopyStyle={() => {
+                  const src = selectedObjects[0];
+                  if (!src) return;
+                  setCopiedStyle(deepClone({
+                    fill: src.fill,
+                    stroke: src.stroke,
+                    effects: src.effects,
+                    opacity: src.opacity,
+                    blendMode: src.blendMode,
+                    radius: src.radius,
+                    corners: src.corners,
+                    cornerSmoothing: src.cornerSmoothing,
+                    ts: src.ts,
+                  }));
+                  showToast('Estilo copiado');
+                }}
+                onPasteStyle={() => {
+                  if (!copiedStyle || !selectedIds.length) return;
+                  updateObjectsByIds(selectedIds, (o) => {
+                    if (copiedStyle.fill) o.fill = deepClone(copiedStyle.fill);
+                    if (copiedStyle.stroke) o.stroke = deepClone(copiedStyle.stroke);
+                    if (copiedStyle.effects) o.effects = deepClone(copiedStyle.effects);
+                    if (copiedStyle.opacity != null) o.opacity = copiedStyle.opacity;
+                    if (copiedStyle.blendMode) o.blendMode = copiedStyle.blendMode;
+                    if (copiedStyle.radius != null && o.type !== 'text') o.radius = copiedStyle.radius;
+                    if (copiedStyle.corners && o.type !== 'text') o.corners = [...copiedStyle.corners];
+                    if (copiedStyle.cornerSmoothing != null) o.cornerSmoothing = copiedStyle.cornerSmoothing;
+                    if (copiedStyle.ts && o.type === 'text') o.ts = { ...(o.ts || {}), ...deepClone(copiedStyle.ts) };
+                  });
+                  showToast('Estilo colado');
+                }}
+                onPickImageForFill={() => imageInputRef.current?.click()}
+                onCopyFeedback={showToast}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Context Menu */}
+      {contextMenu && (
+        <div
+          className="studio-popover fixed w-56 py-1.5 z-[950] text-[11px]"
+          style={{
+            left: `${Math.min(contextMenu.x, window.innerWidth - 232)}px`,
+            top: `${Math.min(contextMenu.y, window.innerHeight - 360)}px`,
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          {[
+            { label: 'Copiar', key: 'Ctrl+C', act: copySelected, off: !selectedIds.length },
+            { label: 'Colar', key: 'Ctrl+V', act: pasteClipboard, off: !clipboard?.length },
+            { label: 'Duplicar', key: 'Ctrl+D', act: duplicateSelected, off: !selectedIds.length },
+            { label: 'Copiar como CSS', key: '', act: () => {
+              if (!selectedObjects[0]) return;
+              void navigator.clipboard?.writeText(generateObjectCSS(selectedObjects[0]));
+              showToast('CSS copiado');
+            }, off: !selectedObjects.length },
+            null,
+            { label: 'Trazer para frente', key: 'Ctrl+]', act: () => layerOrder('up'), off: !selectedIds.length },
+            { label: 'Enviar para trás', key: 'Ctrl+[', act: () => layerOrder('down'), off: !selectedIds.length },
+            { label: 'Primeiro plano', key: 'Ctrl+Shift+]', act: () => layerOrder('front'), off: !selectedIds.length },
+            { label: 'Plano de fundo', key: 'Ctrl+Shift+[', act: () => layerOrder('back'), off: !selectedIds.length },
+            null,
+            { label: 'Agrupar / Desagrupar', key: 'Ctrl+G', act: handleGroupToggle, off: !selectedIds.length },
+            { label: 'Envolver em Frame', key: '', act: () => handleWrapSelection('frame'), off: !selectedIds.length },
+            { label: 'Editar pontos vetoriais', key: 'Enter', act: startEditVector, off: selectedIds.length !== 1 },
+            { label: 'Usar / Soltar máscara', key: 'Ctrl+Alt+M', act: handleToggleMask, off: !selectedIds.length },
+            null,
+            { label: 'Inverter horizontal', key: 'Shift+H', act: () => updateObjectsByIds(selectedIds, (o) => { o.flipX = !o.flipX; }), off: !selectedIds.length },
+            { label: 'Inverter vertical', key: 'Shift+V', act: () => updateObjectsByIds(selectedIds, (o) => { o.flipY = !o.flipY; }), off: !selectedIds.length },
+            { label: 'Excluir', key: 'Del', act: deleteSelected, off: !selectedIds.length },
+          ].map((item, i) =>
+            item === null ? (
+              <div key={`sep-${i}`} className="my-1 border-t border-[var(--border-subtle)]" />
+            ) : (
+              <button
+                key={item.label}
+                type="button"
+                disabled={item.off}
+                onClick={() => {
+                  item.act();
+                  setContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-[var(--accent)] hover:text-white disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-[var(--text)]"
+              >
+                <span>{item.label}</span>
+                {item.key && <span className="text-[10px] opacity-60 font-mono-num">{item.key}</span>}
+              </button>
+            )
+          )}
+        </div>
+      )}
+
+      {/* Modals */}
+      <SettingsModal
+        open={settingsOpen}
+        prefs={prefs}
+        onChange={setPrefs}
+        onClose={() => setSettingsOpen(false)}
+        onDownloadFullSourceZip={() => {
+          void downloadFullSourceZip(workspace, prefs)
+            .then(({ fileCount }) => {
+              showToast(`Pacote completo baixado (${fileCount} arquivos)`);
+            })
+            .catch(() => {
+              showToast('Erro ao gerar o pacote ZIP');
+            });
+        }}
+        sourceFileCount={sourceFileCount}
+        projectCount={workspace.projects.length}
+        onDownloadOfflineApp={() => {
+          downloadOfflineApp(workspace, prefs);
+          showToast('Cópia offline baixada (.html)');
+        }}
+        onExportBackup={() => {
+          exportWorkspaceBackup(workspace, prefs);
+          showToast('Backup completo JSON exportado');
+        }}
+        onImportBackup={() => backupInputRef.current?.click()}
+      />
+
+      <ShortcutsModal
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
+      />
+
+      <CommandPalette
+        open={paletteOpen}
+        commands={commands}
+        onClose={() => setPaletteOpen(false)}
+      />
+
+      {activeProject && (
+        <PresentModal
+          open={presentOpen}
+          pages={activeProject.pages}
+          initialPageId={activePage?.id || activeProject.pages[0].id}
+          onClose={() => setPresentOpen(false)}
+        />
+      )}
+
+      <CropModal
+        object={cropTarget}
+        onApply={(crop) => {
+          if (cropTarget) {
+            const old = cropTarget.crop || { x: 0, y: 0, w: 1, h: 1 };
+            updateObjectsByIds([cropTarget.id], (o) => {
+              o.w = Math.max(16, Math.round((o.w * crop.w) / Math.max(0.05, old.w)));
+              o.h = Math.max(16, Math.round((o.h * crop.h) / Math.max(0.05, old.h)));
+              o.crop = crop;
+            });
+            showToast('Imagem cortada');
+          }
+          setCropTargetId(null);
+        }}
+        onClose={() => setCropTargetId(null)}
+      />
+
+      {/* Toast */}
+      {toastMsg && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="studio-popover fixed top-14 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-full text-[12px] font-medium z-[1200] pointer-events-none"
+        >
+          {toastMsg}
+        </div>
+      )}
+    </div>
+  );
+}
