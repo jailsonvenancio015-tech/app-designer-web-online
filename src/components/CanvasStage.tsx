@@ -41,7 +41,15 @@ import {
 import { computeGlassVisuals } from '../utils/glass';
 import { loadGoogleFont } from '../utils/fonts';
 import { makeBaseObject } from '../utils/store';
-import { childrenOf, frameLocalInsetClip, paintOrder } from '../utils/frames';
+import {
+  childrenOf,
+  findDropTargetFrame,
+  frameLocalInsetClip,
+  getClippingAncestors,
+  getFrameBorderRadiusCSS,
+  needsFrameClipWrapper,
+  paintOrder,
+} from '../utils/frames';
 import { perFrame } from '../utils/perFrame';
 import {
   computeWorldViewport,
@@ -832,14 +840,27 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     // Cache DOM elements + base transforms for zero-rerender GPU translate3d dragging + LOD proxy
     const vpEl = viewportRef.current;
     const objEls = movingItems.map((m) => {
-      const el = vpEl?.querySelector<HTMLElement>(`[data-obj-id="${m.id}"]`) || null;
+      const origObj = objects.find((o) => o.id === m.id) || null;
+      const outerClipWrap = vpEl?.querySelector<HTMLElement>(`[data-clip-for="${m.id}"]`) || null;
+      const clipOwnerId = outerClipWrap?.getAttribute('data-clip-owner') || null;
+      // If a child's outermost clip wrapper belongs to a moving parent frame, move the wrapper instead
+      // so child + frame move 1:1 with zero double translation!
+      const moveWrapWithFrame = Boolean(outerClipWrap && clipOwnerId && expanded.has(clipOwnerId));
+      const directEl = vpEl?.querySelector<HTMLElement>(`[data-obj-id="${m.id}"]`) || null;
+      const moveEl = moveWrapWithFrame ? outerClipWrap : directEl;
       return {
         id: m.id,
         x: m.x,
         y: m.y,
-        el,
-        baseTransform: el ? el.style.transform : '',
-        prevLod: el ? el.getAttribute('data-lod') : null,
+        w: m.w,
+        h: m.h,
+        origObj,
+        el: moveEl,
+        lodEl: directEl,
+        usesDirectClip: Boolean(!outerClipWrap && origObj && getClippingAncestors(origObj, objects).length > 0),
+        baseTransform: moveEl ? moveEl.style.transform : '',
+        baseClipPath: directEl ? directEl.style.clipPath : '',
+        prevLod: directEl ? directEl.getAttribute('data-lod') : null,
       };
     });
     const selEls = nextSel.map((id) => {
@@ -850,6 +871,26 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         baseTransform: el ? el.style.transform : '',
       };
     });
+
+    // Track drop-target frame highlight during drag (Figma-style blue frame ring)
+    const primaryDragged = objects.find((o) => nextSel.includes(o.id)) || null;
+    let activeDropFrameEl: HTMLElement | null = null;
+    let activeDropFrameId: string | null = null;
+    const setDropHighlight = (frameId: string | null) => {
+      if (frameId === activeDropFrameId) return;
+      if (activeDropFrameEl) {
+        activeDropFrameEl.removeAttribute('data-frame-drop-target');
+        activeDropFrameEl = null;
+      }
+      activeDropFrameId = frameId;
+      if (frameId && vpEl) {
+        const el = vpEl.querySelector<HTMLElement>(`[data-obj-id="${frameId}"]`);
+        if (el) {
+          el.setAttribute('data-frame-drop-target', '1');
+          activeDropFrameEl = el;
+        }
+      }
+    };
 
     let lastDx = 0;
     let lastDy = 0;
@@ -867,10 +908,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       moved = true;
       if (lodAttr) {
         objEls.forEach((item) => {
-          if (item.el) {
-            item.el.setAttribute('data-lod', lodAttr);
-            item.el.style.willChange = 'transform';
-          }
+          if (item.lodEl) item.lodEl.setAttribute('data-lod', lodAttr);
+          if (item.el) item.el.style.willChange = 'transform';
         });
       } else {
         objEls.forEach((item) => {
@@ -925,6 +964,16 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         if (item.el) {
           item.el.style.transform = item.baseTransform ? `${shift}${item.baseTransform}` : shift.trim();
         }
+        // Live inset clip update for unwrapped (Liquid Glass) children moving inside a frame
+        if (item.usesDirectClip && item.origObj && item.lodEl) {
+          const liveClip = frameLocalInsetClip(
+            item.origObj,
+            objects,
+            item.x + lastDx,
+            item.y + lastDy
+          );
+          item.lodEl.style.clipPath = liveClip || '';
+        }
       }
       for (const sel of selEls) {
         if (!sel.el && vpEl) {
@@ -935,6 +984,14 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         if (sel.el) {
           sel.el.style.transform = sel.baseTransform ? `${shift}${sel.baseTransform}` : shift.trim();
         }
+      }
+
+      // Highlight the frame under the dragged object's center (Figma-style blue ring)
+      if (primaryDragged) {
+        const cx = primaryDragged.x + lastDx + primaryDragged.w / 2;
+        const cy = primaryDragged.y + lastDy + primaryDragged.h / 2;
+        const target = findDropTargetFrame(cx, cy, objects, expanded);
+        setDropHighlight(target?.id ?? null);
       }
     });
 
@@ -952,12 +1009,16 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       onMoveFrame.flush();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      setDropHighlight(null);
       objEls.forEach((item) => {
         if (item.el) {
           item.el.style.willChange = '';
           item.el.style.transform = item.baseTransform;
-          if (item.prevLod) item.el.setAttribute('data-lod', item.prevLod);
-          else item.el.removeAttribute('data-lod');
+        }
+        if (item.lodEl) {
+          if (item.usesDirectClip) item.lodEl.style.clipPath = item.baseClipPath;
+          if (item.prevLod) item.lodEl.setAttribute('data-lod', item.prevLod);
+          else item.lodEl.removeAttribute('data-lod');
         }
       });
       selEls.forEach((s) => {
@@ -973,13 +1034,27 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         const finalDx = lastDx;
         const finalDy = lastDy;
         const ids = movingItems.map((m) => m.id);
+        // Compute updated parentId for top-level dragged objects (enter/exit frames like Figma)
+        const reparentMap = new Map<string, string | null>();
+        const movingOriginById = new Map(movingItems.map((m) => [m.id, m]));
+        for (const id of nextSel) {
+          const m = movingOriginById.get(id);
+          if (!m) continue;
+          const cx = Math.round(m.x + finalDx) + m.w / 2;
+          const cy = Math.round(m.y + finalDy) + m.h / 2;
+          const targetFrame = findDropTargetFrame(cx, cy, objects, expanded);
+          reparentMap.set(id, targetFrame?.id ?? null);
+        }
         onUpdateObjects(
           ids,
           (o) => {
-            const orig = movingItems.find((m) => m.id === o.id);
+            const orig = movingOriginById.get(o.id);
             if (orig) {
               o.x = Math.round(orig.x + finalDx);
               o.y = Math.round(orig.y + finalDy);
+            }
+            if (reparentMap.has(o.id)) {
+              o.parentId = reparentMap.get(o.id) ?? null;
             }
           },
           true
@@ -1638,9 +1713,18 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         false
       );
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', mv);
       window.removeEventListener('pointerup', up);
+      const cur = screenToWorld(ev.clientX, ev.clientY);
+      const nx = Math.round(ev.altKey ? start.x - Math.abs(cur.x - start.x) : Math.min(start.x, cur.x));
+      const ny = Math.round(ev.altKey ? start.y - Math.abs(cur.y - start.y) : Math.min(start.y, cur.y));
+      const nw = Math.max(16, Math.round(ev.altKey ? Math.abs(cur.x - start.x) * 2 : Math.abs(cur.x - start.x)));
+      const nh = Math.max(isLine ? 2 : 16, Math.round(ev.altKey ? Math.abs(cur.y - start.y) * 2 : Math.abs(cur.y - start.y)));
+      const target = findDropTargetFrame(nx + nw / 2, ny + nh / 2, objects, new Set([newObj.id]));
+      if (target) {
+        onUpdateObjects([newObj.id], (o) => { o.parentId = target.id; }, false);
+      }
       onSetTool('select');
       onCommitHistory();
     };
@@ -1885,15 +1969,106 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               />
             );
           }
-          const localInsetClip = frameLocalInsetClip(obj, objects);
-          const wrapClip = (node: React.ReactElement<{ style?: React.CSSProperties }>) => node;
+          const clip = buildObjectClip(obj);
+          const hasOwnClipPath = Boolean(clip) || (obj.type === 'vector' && Boolean(obj.closed && obj.nodes?.length));
+          const clipAncestors = getClippingAncestors(obj, objects);
+          const useWrapperClip = needsFrameClipWrapper(obj, objects, hasOwnClipPath);
+          const localInsetClip = useWrapperClip ? undefined : frameLocalInsetClip(obj, objects);
+
+          /**
+           * Wraps a rendered child inside exact frame-aligned `overflow: hidden` rounded clip container(s)
+           * so ALL shapes, polygons, stars, rotated children, images, and text stay strictly clipped to
+           * every clipping ancestor frame — while keeping selection handles OUTSIDE (exact Figma behavior)
+           * and leaving unrotated Liquid Glass cards unwrapped for live backdrop-filter refraction!
+           */
+          const wrapClip = (node: React.ReactElement<{ style?: React.CSSProperties }>): React.ReactElement => {
+            if (!useWrapperClip || !clipAncestors.length) return node;
+            const innermost = clipAncestors[clipAncestors.length - 1];
+            const innerRot = innermost.rotation || 0;
+            const childStyle = node.props.style || {};
+
+            // Position child inside innermost clipping frame
+            let innerLeft = obj.x - innermost.x;
+            let innerTop = obj.y - innermost.y;
+            if (innerRot !== 0) {
+              innerLeft = obj.x - (innermost.x + innermost.w / 2);
+              innerTop = obj.y - (innermost.y + innermost.h / 2);
+            }
+            const positionedChild = React.cloneElement(node, {
+              key: undefined,
+              style: {
+                ...childStyle,
+                left: `${innerLeft}px`,
+                top: `${innerTop}px`,
+                pointerEvents: 'auto',
+              },
+            });
+
+            let wrapped: React.ReactElement = positionedChild;
+            for (let idx = clipAncestors.length - 1; idx >= 0; idx--) {
+              const anc = clipAncestors[idx];
+              const outer = idx > 0 ? clipAncestors[idx - 1] : null;
+              const isOutermost = idx === 0;
+              const ancRot = anc.rotation || 0;
+              const outerRot = outer ? outer.rotation || 0 : 0;
+
+              let wx = outer ? anc.x - outer.x : anc.x;
+              let wy = outer ? anc.y - outer.y : anc.y;
+              if (outer && outerRot !== 0) {
+                wx = anc.x - (outer.x + outer.w / 2);
+                wy = anc.y - (outer.y + outer.h / 2);
+              }
+
+              const innerContent =
+                ancRot !== 0 ? (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      left: `${anc.w / 2}px`,
+                      top: `${anc.h / 2}px`,
+                      width: 0,
+                      height: 0,
+                      transform: `rotate(${-ancRot}deg)`,
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    {wrapped}
+                  </div>
+                ) : (
+                  wrapped
+                );
+
+              wrapped = (
+                <div
+                  key={isOutermost ? obj.id : `${obj.id}-clip-${anc.id}`}
+                  data-frame-clip-wrap={anc.id}
+                  data-clip-owner={isOutermost ? anc.id : undefined}
+                  data-clip-for={isOutermost ? obj.id : undefined}
+                  style={{
+                    position: 'absolute',
+                    left: `${wx}px`,
+                    top: `${wy}px`,
+                    width: `${anc.w}px`,
+                    height: `${anc.h}px`,
+                    borderRadius: getFrameBorderRadiusCSS(anc),
+                    transform: ancRot !== 0 ? `rotate(${ancRot}deg)` : undefined,
+                    overflow: 'hidden',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {innerContent}
+                </div>
+              );
+            }
+            return wrapped;
+          };
+
           const v = buildObjectVisuals(
             obj,
             isDragging,
             effectiveDragQuality === 'full',
             tier === 'reduced'
           );
-          const clip = buildObjectClip(obj);
           const isEditingThis = editingTextId === obj.id;
           const borderRadius = obj.corners
             ? obj.corners.map((c) => `${c}px`).join(' ')

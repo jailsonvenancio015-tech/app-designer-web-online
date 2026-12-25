@@ -23,6 +23,7 @@ import {
   Unlock,
 } from 'lucide-react';
 import type { CanvasObject, EditorPage, EffectItem, LeftTab, SavedComponent } from '../types/editor';
+import { frameOf } from '../utils/frames';
 import {
   BUILTIN_ASSETS,
   COLOR_PALETTES,
@@ -128,21 +129,8 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
 
   const parentMap = useMemo(() => {
     const map = new Map<string, string | undefined>();
-    objects.forEach((o, i) => {
-      const cx = o.x + o.w / 2;
-      const cy = o.y + o.h / 2;
-      const parent = objects
-        .slice(0, i)
-        .reverse()
-        .find(
-          (f) =>
-            (f.type === 'frame' || f.type === 'section') &&
-            cx >= f.x &&
-            cx <= f.x + f.w &&
-            cy >= f.y &&
-            cy <= f.y + f.h
-        );
-      map.set(o.id, parent?.id);
+    objects.forEach((o) => {
+      map.set(o.id, frameOf(o, objects)?.id);
     });
     return map;
   }, [objects]);

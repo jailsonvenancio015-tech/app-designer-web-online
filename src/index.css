@@ -1036,3 +1036,10 @@ textarea:focus-visible {
   border-radius: 0 !important;
 }
 
+/* Figma-style subtle drop-target outline when dragging an object into a Frame */
+[data-obj-id][data-frame-drop-target="1"] {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 0px !important;
+}
+
+

@@ -338,6 +338,8 @@ export interface CanvasObject {
   layoutGrid?: LayoutGridConfig;
   prototype?: PrototypeLink;
   clipContent?: boolean;
+  /** Explicit frame parent ID: string = inside frame, null = explicitly outside, undefined = implicit center-in-frame. */
+  parentId?: string | null;
   isComponent?: boolean;
   exports?: ExportSetting[];
   originalSrc?: string;

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import type { EditorPage } from '../types/editor';
 import { buildFillBackground, buildObjectClip, getBounds, hexToRgba } from '../utils/geometry';
+import { getClippingAncestors, getFrameBorderRadiusCSS, paintOrder } from '../utils/frames';
 
 interface PresentModalProps {
   open: boolean;
@@ -20,7 +21,7 @@ export const PresentModal: React.FC<PresentModalProps> = ({ open, pages, initial
     pages.findIndex((p) => p.id === pageId)
   );
   const current = pages[pageIndex] || pages[0];
-  const visible = current.objects.filter((o) => o.visible && !o.isMask && o.type !== 'slice');
+  const visible = paintOrder(current.objects.filter((o) => o.visible && !o.isMask && o.type !== 'slice'));
   const b = visible.length ? getBounds(visible) : { x: 0, y: 0, w: 900, h: 540 };
   const scale = Math.min(1, 1120 / Math.max(1, b.w), 720 / Math.max(1, b.h));
 
@@ -84,14 +85,16 @@ export const PresentModal: React.FC<PresentModalProps> = ({ open, pages, initial
               const clip = buildObjectClip(o);
               const glass = o.effects.find((f) => f.enabled && f.type === 'glass');
               const linked = o.prototype?.targetPageId;
-              return (
+              const ancestors = getClippingAncestors(o, visible);
+              const innermost = ancestors.length ? ancestors[ancestors.length - 1] : null;
+              let node: React.ReactElement = (
                 <div
-                  key={o.id}
+                  key={ancestors.length ? undefined : o.id}
                   onClick={linked ? () => setPageId(linked) : undefined}
                   style={{
                     position: 'absolute',
-                    left: `${o.x - b.x}px`,
-                    top: `${o.y - b.y}px`,
+                    left: `${innermost ? o.x - innermost.x : o.x - b.x}px`,
+                    top: `${innermost ? o.y - innermost.y : o.y - b.y}px`,
                     width: `${o.w}px`,
                     height: `${o.h}px`,
                     opacity: (o.opacity ?? 100) / 100,
@@ -106,6 +109,7 @@ export const PresentModal: React.FC<PresentModalProps> = ({ open, pages, initial
                     border: o.stroke?.enabled && o.stroke.width ? `${o.stroke.width}px ${o.stroke.style} ${o.stroke.color}` : undefined,
                     backdropFilter: glass ? `blur(${((glass.frost ?? 6) * 2 + 4).toFixed(0)}px) saturate(${glass.sat ?? 145}%)` : undefined,
                     cursor: linked ? 'pointer' : 'default',
+                    pointerEvents: 'auto',
                     color: o.type === 'text' ? hexToRgba(o.fill?.color || '#FFFFFF', (o.fill?.opacity ?? 100) / 100) : undefined,
                     fontFamily: o.type === 'text' ? o.ts?.font || 'Plus Jakarta Sans, sans-serif' : undefined,
                     fontSize: o.type === 'text' ? `${o.ts?.size || o.fontSize || 16}px` : undefined,
@@ -119,6 +123,28 @@ export const PresentModal: React.FC<PresentModalProps> = ({ open, pages, initial
                   {o.type === 'text' && (o.text || '')}
                 </div>
               );
+              for (let idx = ancestors.length - 1; idx >= 0; idx--) {
+                const anc = ancestors[idx];
+                const outer = idx > 0 ? ancestors[idx - 1] : null;
+                node = (
+                  <div
+                    key={idx === 0 ? o.id : `${o.id}-pclip-${anc.id}`}
+                    style={{
+                      position: 'absolute',
+                      left: `${outer ? anc.x - outer.x : anc.x - b.x}px`,
+                      top: `${outer ? anc.y - outer.y : anc.y - b.y}px`,
+                      width: `${anc.w}px`,
+                      height: `${anc.h}px`,
+                      borderRadius: getFrameBorderRadiusCSS(anc),
+                      overflow: 'hidden',
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    {node}
+                  </div>
+                );
+              }
+              return node;
             })}
           </div>
         </div>
