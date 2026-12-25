@@ -110,6 +110,9 @@ interface RightInspectorProps {
   onCenterInCanvas?: () => void;
   onFitToFrame?: () => void;
   onDuplicateRadial?: () => void;
+  headerSlot?: React.ReactNode;
+  pageBg?: string;
+  onChangePageBg?: (hex: string) => void;
 }
 
 const BLEND_MODES: BlendMode[] = [
@@ -228,6 +231,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onCenterInCanvas,
   onFitToFrame,
   onDuplicateRadial,
+  headerSlot,
+  pageBg,
+  onChangePageBg,
 }) => {
   const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const [boolMenuOpen, setBoolMenuOpen] = useState(false);
@@ -237,6 +243,33 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   const [showExportPreview, setShowExportPreview] = useState(false);
   const [codeFormat, setCodeFormat] = useState<'css' | 'tailwind' | 'jsx'>('css');
   const [copiedCode, setCopiedCode] = useState(false);
+  const asideRef = React.useRef<HTMLElement>(null);
+
+  React.useEffect(() => {
+    if (!zoomMenuOpen && !boolMenuOpen && !effectMenuOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setZoomMenuOpen(false);
+        setBoolMenuOpen(false);
+        setEffectMenuOpen(false);
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (!target.closest('[data-inspector-popover]')) {
+        setZoomMenuOpen(false);
+        setBoolMenuOpen(false);
+        setEffectMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onEsc);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, [zoomMenuOpen, boolMenuOpen, effectMenuOpen]);
 
   const obj = selectedObjects[0] || null;
   const selIds = selectedObjects.map((o) => o.id);
@@ -285,10 +318,17 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   };
 
   return (
-    <aside className="flex-1 min-h-0 bg-transparent flex flex-col relative">
+    <aside ref={asideRef} className="flex-1 min-h-0 bg-transparent flex flex-col relative">
+      {/* Real Figma UI3 Top Action Row inside Right Panel */}
+      {headerSlot && (
+        <div className="h-10 pl-11 pr-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between gap-1 shrink-0 no-select">
+          {headerSlot}
+        </div>
+      )}
+
       {/* Header Tabs + Zoom */}
-      <div className="h-10 px-3 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 no-select">
-        <div role="tablist" className="flex items-center gap-3 h-full">
+      <div className="h-9 px-2.5 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 no-select">
+        <div role="tablist" className="flex items-center gap-0.5 h-full">
           {(['design', 'prototype', 'inspect'] as RightTab[]).map((t) => (
             <button
               key={t}
@@ -296,32 +336,34 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               role="tab"
               aria-selected={tab === t}
               onClick={() => onChangeTab(t)}
-              className={`h-full text-[11px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
+              className={`h-7 px-2 rounded-[6px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
                 tab === t
-                  ? 'text-[var(--text)] border-[var(--accent)]'
-                  : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
+                  ? 'bg-[var(--bg-hover)] text-[var(--text)] font-semibold'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text)]'
               }`}
             >
-              {t === 'design' ? 'Design' : t === 'prototype' ? 'Protótipo' : 'Inspecionar'}
+              {t === 'design' ? 'Design' : t === 'prototype' ? 'Protótipo' : 'Dev'}
             </button>
           ))}
         </div>
 
-        <div className="relative">
+        <div className="relative" data-inspector-popover="zoom">
           <button
             type="button"
+            aria-label="Opções de zoom"
+            aria-expanded={zoomMenuOpen}
             onClick={() => setZoomMenuOpen((v) => !v)}
-            className="text-[11px] font-mono-num text-[var(--text-sec)] hover:text-[var(--text)] px-1.5 py-0.5 rounded hover:bg-[var(--bg-input)]"
+            className="text-[11px] font-mono-num text-[var(--text-sec)] hover:text-[var(--text)] px-1.5 py-0.5 rounded-[5px] hover:bg-[var(--bg-hover)]"
           >
             {Math.round(zoom * 100)}%
           </button>
           {zoomMenuOpen && (
-            <div className="studio-popover absolute right-0 top-7 w-40 py-1 z-50">
+            <div className="studio-popover absolute right-0 top-7 w-44 py-1 z-50">
               {[
-                ['in', 'Aumentar zoom'],
-                ['out', 'Diminuir zoom'],
-                ['fit', 'Ajustar à tela (Shift+1)'],
-                ['1', '100% (Shift+0)'],
+                ['in', 'Aumentar zoom (Ctrl++)'],
+                ['out', 'Diminuir zoom (Ctrl+-)'],
+                ['fit', 'Ajustar à tela (⇧1)'],
+                ['1', 'Zoom 100% (⇧0)'],
               ].map(([id, label]) => (
                 <button
                   key={id}
@@ -360,12 +402,44 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
         <div className="flex-1 overflow-y-auto divide-y divide-[var(--border-subtle)]">
           {!obj ? (
             <>
-              <div className="p-4 text-center space-y-1.5">
-                <p className="text-[12px] font-semibold text-[var(--text)]">Nenhuma camada selecionada</p>
-                <p className="text-[11px] text-[var(--text-muted)] leading-relaxed">
-                  Use as ferramentas abaixo ou clique em uma camada para personalizar.
-                </p>
-              </div>
+              {/* Real Figma Page Background Section */}
+              <section className="px-3 py-2.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-[11px] font-semibold text-[var(--text)]">Página</h3>
+                  <span className="text-[10px] text-[var(--text-muted)]">{allObjects.length} camadas</span>
+                </div>
+                {onChangePageBg && (
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="color"
+                      aria-label="Cor de fundo do canvas"
+                      value={pageBg || '#141414'}
+                      onChange={(e) => onChangePageBg(e.target.value)}
+                      className="w-6 h-6 rounded-[5px] border border-[var(--border)] bg-transparent p-0.5 cursor-pointer shrink-0"
+                    />
+                    <input
+                      type="text"
+                      aria-label="Hex da cor de fundo"
+                      value={(pageBg || '#141414').toUpperCase()}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (/^#[0-9a-fA-F]{6}$/.test(val)) onChangePageBg(val);
+                      }}
+                      className="studio-input h-6 text-[10.5px] font-mono-num flex-1"
+                    />
+                    {pageBg && (
+                      <button
+                        type="button"
+                        onClick={() => onChangePageBg('')}
+                        title="Restaurar fundo do tema"
+                        className="h-6 px-2 rounded-[5px] bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] text-[var(--text-sec)]"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
               <DesignToolsSection
                 obj={null}
                 selectedCount={0}
@@ -430,7 +504,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   >
                     <span className="text-[12px] leading-none">◐</span>
                   </button>
-                  <div className="relative">
+                  <div className="relative" data-inspector-popover="bool">
                     <button
                       type="button"
                       aria-label="Operações booleanas"
@@ -1455,7 +1529,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
               <section className="p-3 space-y-2.5 relative">
                 <div className="flex items-center justify-between">
                   <h3 className="text-[11px] font-semibold">Efeitos</h3>
-                  <div className="relative">
+                  <div className="relative" data-inspector-popover="effects">
                     <button
                       type="button"
                       aria-label="Adicionar efeito"

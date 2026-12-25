@@ -104,8 +104,8 @@ export default function App() {
   const [zoom, setZoom] = useState(() => {
     if (typeof window === 'undefined') return 0.9;
     if (window.innerWidth <= 900) return Math.max(0.36, Math.min(0.85, Number(((window.innerWidth - 32) / 840).toFixed(2))));
-    const availW = Math.max(420, window.innerWidth - 624);
-    const availH = Math.max(300, window.innerHeight - 230);
+    const availW = Math.max(420, window.innerWidth - 576);
+    const availH = Math.max(300, window.innerHeight - 140);
     return Math.max(0.55, Math.min(1, Number(Math.min(availW / 860, availH / 530).toFixed(2))));
   });
   const [panX, setPanX] = useState(() => {
@@ -114,21 +114,21 @@ export default function App() {
       const z = Math.max(0.36, Math.min(0.85, Number(((window.innerWidth - 32) / 840).toFixed(2))));
       return Math.round((window.innerWidth - 840 * z) / 2 - 60 * z);
     }
-    const availW = Math.max(420, window.innerWidth - 624);
-    const availH = Math.max(300, window.innerHeight - 230);
+    const availW = Math.max(420, window.innerWidth - 576);
+    const availH = Math.max(300, window.innerHeight - 140);
     const z = Math.max(0.55, Math.min(1, Number(Math.min(availW / 860, availH / 530).toFixed(2))));
-    return Math.round(292 + (availW - 840 * z) / 2 - 60 * z);
+    return Math.round(272 + (availW - 840 * z) / 2 - 60 * z);
   });
   const [panY, setPanY] = useState(() => {
-    if (typeof window === 'undefined') return 110;
+    if (typeof window === 'undefined') return 72;
     if (window.innerWidth <= 900) {
       const z = Math.max(0.36, Math.min(0.85, Number(((window.innerWidth - 32) / 840).toFixed(2))));
-      return Math.round(Math.max(150, (window.innerHeight - 510 * z) / 2) - 40 * z);
+      return Math.round(Math.max(96, (window.innerHeight - 510 * z) / 2) - 40 * z);
     }
-    const availW = Math.max(420, window.innerWidth - 624);
-    const availH = Math.max(300, window.innerHeight - 230);
+    const availW = Math.max(420, window.innerWidth - 576);
+    const availH = Math.max(300, window.innerHeight - 140);
     const z = Math.max(0.55, Math.min(1, Number(Math.min(availW / 860, availH / 530).toFixed(2))));
-    return Math.round(108 + Math.max(0, (availH - 510 * z) / 2) - 40 * z);
+    return Math.round(48 + Math.max(0, (availH - 510 * z) / 2) - 40 * z);
   });
 
   const [clipboard, setClipboard] = useState<CanvasObject[] | null>(null);
@@ -683,10 +683,10 @@ export default function App() {
   const zoomToFit = useCallback(() => {
     const visible = objects.filter((o) => o.visible);
     const wide = typeof window !== 'undefined' && window.innerWidth > 900;
-    const padLeft = wide && !uiHidden ? 264 : 16;
-    const padRight = wide && !uiHidden ? 312 : 16;
-    const padTop = wide ? 86 : 120;
-    const padBottom = 86;
+    const padLeft = wide && !uiHidden ? 268 : 16;
+    const padRight = wide && !uiHidden ? 300 : 16;
+    const padTop = wide ? 44 : 72;
+    const padBottom = 80;
     if (!visible.length) {
       setZoom(1);
       setPanX(padLeft + 24);
@@ -701,6 +701,19 @@ export default function App() {
     setPanX(Math.round(padLeft + vw / 2 - (b.x + b.w / 2) * nextZ));
     setPanY(Math.round(padTop + vh / 2 - (b.y + b.h / 2) * nextZ));
   }, [objects, uiHidden]);
+
+  const wasWideRef = useRef<boolean>(typeof window !== 'undefined' ? window.innerWidth > 900 : true);
+  useEffect(() => {
+    const onResize = () => {
+      const wide = window.innerWidth > 900;
+      if (wide !== wasWideRef.current) {
+        wasWideRef.current = wide;
+        zoomToFit();
+      }
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [zoomToFit]);
 
   const handleZoomAction = useCallback(
     (action: 'in' | 'out' | 'fit' | '1') => {
@@ -1427,284 +1440,180 @@ export default function App() {
         />
       ) : (
         <div className="h-[100dvh] w-screen relative overflow-hidden">
-          {/* Floating 3-Island Pill Header */}
-          <header className="floating-header no-select">
-            <div className="floating-island shrink-0">
-              <button
-                type="button"
-                onClick={() => setView('home')}
-                aria-label="Voltar para Tela de Início"
-                className="h-8 px-2.5 rounded-full hover:bg-[var(--bg-hover)] flex items-center gap-1.5 text-[11.5px] font-medium whitespace-nowrap transition-colors"
-              >
-                <Home className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Início</span>
-              </button>
-
-              <EditorMenuBar
-                groups={[
-                  {
-                    id: 'file',
-                    label: 'Arquivo',
-                    items: [
-                      { label: 'Tela de Início', onSelect: () => setView('home') },
-                      {
-                        label: 'Novo design',
-                        onSelect: () => {
-                          const np = createNewProject('Novo Design', 'design', 'liquid-glass');
-                          setWorkspace((ws) => ({ ...ws, activeProjectId: np.id, projects: [np, ...ws.projects] }));
-                          setSelectedIds([]);
-                        },
-                      },
-                      null,
-                      { label: 'Importar (.json / .svg)', onSelect: () => importInputRef.current?.click() },
-                      { label: 'Salvar projeto (.json)', onSelect: () => activeProject && exportProjectJSON(activeProject) },
-                      { label: 'Configurações da plataforma', onSelect: () => setSettingsOpen(true) },
-                    ],
-                  },
-                  {
-                    id: 'edit',
-                    label: 'Editar',
-                    items: [
-                      { label: 'Desfazer', shortcut: 'Ctrl+Z', onSelect: undo },
-                      { label: 'Refazer', shortcut: 'Ctrl+Y', onSelect: redo },
-                      null,
-                      { label: 'Copiar', shortcut: 'Ctrl+C', disabled: !selectedIds.length, onSelect: copySelected },
-                      { label: 'Colar', shortcut: 'Ctrl+V', disabled: !clipboard, onSelect: pasteClipboard },
-                      { label: 'Duplicar', shortcut: 'Ctrl+D', disabled: !selectedIds.length, onSelect: duplicateSelected },
-                      {
-                        label: 'Copiar estilo',
-                        shortcut: 'Ctrl+Alt+C',
-                        disabled: !selectedObjects.length,
-                        onSelect: () => {
-                          const src = selectedObjects[0];
-                          if (!src) return;
-                          setCopiedStyle(deepClone({
-                            fill: src.fill,
-                            stroke: src.stroke,
-                            effects: src.effects,
-                            opacity: src.opacity,
-                            blendMode: src.blendMode,
-                            radius: src.radius,
-                            corners: src.corners,
-                            cornerSmoothing: src.cornerSmoothing,
-                            ts: src.ts,
-                          }));
-                          showToast('Estilo copiado');
-                        },
-                      },
-                      {
-                        label: 'Colar estilo',
-                        shortcut: 'Ctrl+Alt+V',
-                        disabled: !copiedStyle || !selectedIds.length,
-                        onSelect: () => {
-                          if (!copiedStyle || !selectedIds.length) return;
-                          updateObjectsByIds(selectedIds, (o) => {
-                            if (copiedStyle.fill) o.fill = deepClone(copiedStyle.fill);
-                            if (copiedStyle.stroke) o.stroke = deepClone(copiedStyle.stroke);
-                            if (copiedStyle.effects) o.effects = deepClone(copiedStyle.effects);
-                            if (copiedStyle.opacity != null) o.opacity = copiedStyle.opacity;
-                            if (copiedStyle.blendMode) o.blendMode = copiedStyle.blendMode;
-                            if (copiedStyle.radius != null && o.type !== 'text') o.radius = copiedStyle.radius;
-                            if (copiedStyle.ts && o.type === 'text') o.ts = { ...(o.ts || {}), ...deepClone(copiedStyle.ts) };
-                          });
-                          showToast('Estilo colado');
-                        },
-                      },
-                      null,
-                      { label: 'Excluir seleção', shortcut: 'Del', disabled: !selectedIds.length, onSelect: deleteSelected },
-                    ],
-                  },
-                  {
-                    id: 'view',
-                    label: 'Visualizar',
-                    items: [
-                      { label: 'Ajustar à tela', shortcut: 'Shift+1', onSelect: zoomToFit },
-                      { label: 'Zoom 100%', shortcut: 'Shift+0', onSelect: () => handleZoomAction('1') },
-                      { label: 'Aproximar', shortcut: 'Ctrl++', onSelect: () => handleZoomAction('in') },
-                      { label: 'Afastar', shortcut: 'Ctrl+-', onSelect: () => handleZoomAction('out') },
-                      null,
-                      { label: prefs.showRulers ? 'Ocultar réguas' : 'Mostrar réguas', shortcut: 'Shift+R', onSelect: () => setPrefs((p) => ({ ...p, showRulers: !p.showRulers })) },
-                      { label: uiHidden ? 'Mostrar interface' : 'Ocultar interface', shortcut: 'Ctrl+\\', onSelect: () => setUiHidden((v) => !v) },
-                      { label: rightTab === 'inspect' ? 'Modo Design' : 'Modo Dev / Inspecionar', shortcut: 'Shift+D', onSelect: () => setRightTab((t) => (t === 'inspect' ? 'design' : 'inspect')) },
-                    ],
-                  },
-                  {
-                    id: 'object',
-                    label: 'Objeto',
-                    items: [
-                      { label: 'Agrupar / Desagrupar', shortcut: 'Ctrl+G', disabled: !selectedIds.length, onSelect: handleGroupToggle },
-                      { label: 'Auto Layout', shortcut: 'Shift+A', disabled: !selectedIds.length, onSelect: handleAutoLayoutToggle },
-                      { label: 'Usar / Soltar máscara', shortcut: 'Ctrl+Alt+M', disabled: !selectedIds.length, onSelect: handleToggleMask },
-                      null,
-                      { label: 'Trazer para frente', shortcut: 'Ctrl+Shift+]', disabled: !selectedIds.length, onSelect: () => layerOrder('front') },
-                      { label: 'Enviar para trás', shortcut: 'Ctrl+Shift+[', disabled: !selectedIds.length, onSelect: () => layerOrder('back') },
-                      { label: 'Girar 90°', disabled: !selectedIds.length, onSelect: () => updateObjectsByIds(selectedIds, (o) => { o.rotation = ((o.rotation || 0) + 90) % 360; }) },
-                      { label: 'Inverter horizontal', shortcut: 'Shift+H', disabled: !selectedIds.length, onSelect: () => updateObjectsByIds(selectedIds, (o) => { o.flipX = !o.flipX; }) },
-                      { label: 'Inverter vertical', shortcut: 'Shift+V', disabled: !selectedIds.length, onSelect: () => updateObjectsByIds(selectedIds, (o) => { o.flipY = !o.flipY; }) },
-                    ],
-                  },
-                  {
-                    id: 'vector',
-                    label: 'Vetor',
-                    items: [
-                      { label: 'Editar nós e curvas Bézier', shortcut: 'Enter', disabled: selectedIds.length !== 1, onSelect: startEditVector },
-                      { label: 'Ferramenta Caneta', shortcut: 'P', onSelect: () => setActiveTool('pen') },
-                      { label: 'Ferramenta Lápis', shortcut: 'Shift+P', onSelect: () => setActiveTool('pencil') },
-                      null,
-                      { label: 'União booleana', shortcut: 'Alt+Shift+U', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('union') },
-                      { label: 'Subtrair', shortcut: 'Alt+Shift+S', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('subtract') },
-                      { label: 'Interseção', shortcut: 'Alt+Shift+I', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('intersect') },
-                      { label: 'Excluir sobreposição', shortcut: 'Alt+Shift+E', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('exclude') },
-                      { label: 'Nivelar (Flatten)', shortcut: 'Alt+Shift+F', disabled: !selectedIds.length, onSelect: () => handleBooleanOp('flatten') },
-                    ],
-                  },
-                  {
-                    id: 'export',
-                    label: 'Exportar',
-                    items: [
-                      { label: 'Exportar SVG', onSelect: () => exportObjectsToSVG(selectedObjects.length ? selectedObjects : objects, activeProject?.name || 'design') },
-                      { label: 'Exportar PNG 2x', onSelect: () => { void exportObjectsToPNG(selectedObjects.length ? selectedObjects : objects, activeProject?.name || 'design', 2); } },
-                      {
-                        label: `Exportar todos os Slices (${objects.filter((o) => o.type === 'slice').length})`,
-                        disabled: objects.filter((o) => o.type === 'slice').length === 0,
-                        onSelect: () => {
-                          void exportAllSlicesZip(objects, activeProject?.name || 'design').then((n) => {
-                            showToast(n ? `${n} slice(s) exportados em .zip` : 'Nenhum slice encontrado');
-                          });
-                        },
-                      },
-                      null,
-                      { label: 'Baixar código + dados (.zip)', onSelect: () => { void downloadFullSourceZip(workspace, prefs).then(({ fileCount }) => showToast(`Pacote completo baixado (${fileCount} arquivos)`)); } },
-                    ],
-                  },
-                  {
-                    id: 'help',
-                    label: 'Ajuda',
-                    items: [
-                      { label: 'Ações rápidas', shortcut: 'Ctrl+/', onSelect: () => setPaletteOpen(true) },
-                      { label: 'Atalhos de teclado', shortcut: '?', onSelect: () => setShortcutsOpen(true) },
-                    ],
-                  },
-                ] satisfies MenuGroup[]}
-              />
-            </div>
-
-            {/* Center Editable Project Title Pill */}
-            <input
-              type="text"
-              aria-label="Nome do projeto"
-              value={activeProject?.name || ''}
-              onChange={(e) => {
-                const name = e.target.value;
-                setWorkspace((ws) => ({
-                  ...ws,
-                  projects: ws.projects.map((p) =>
-                    p.id === activeProject?.id ? { ...p, name, updatedAt: Date.now() } : p
-                  ),
-                }));
-              }}
-              className="floating-title-pill"
-            />
-
-            {/* Right Floating Controls Island */}
-            <div className="floating-island shrink-0">
-              <div
-                role="group"
-                aria-label="Controles de zoom do canvas"
-                className="hidden lg:flex items-center gap-0.5 pr-1.5 mr-1 border-r border-[var(--border-subtle)]"
-              >
-                <button
-                  type="button"
-                  aria-label="Diminuir zoom"
-                  title="Diminuir zoom (Ctrl+-)"
-                  onClick={() => handleZoomAction('out')}
-                  className="floating-icon-btn w-7 h-7 text-[13px] font-medium"
-                >
-                  −
-                </button>
-                <button
-                  type="button"
-                  aria-label="Redefinir zoom para 100%"
-                  title="Ajustar à tela (Shift+1)"
-                  onClick={zoomToFit}
-                  className="px-1.5 h-7 rounded-full hover:bg-[var(--bg-hover)] text-[11px] font-mono-num text-[var(--text)] min-w-[42px] text-center"
-                >
-                  {Math.round(zoom * 100)}%
-                </button>
-                <button
-                  type="button"
-                  aria-label="Aumentar zoom"
-                  title="Aumentar zoom (Ctrl+=)"
-                  onClick={() => handleZoomAction('in')}
-                  className="floating-icon-btn w-7 h-7 text-[13px] font-medium"
-                >
-                  +
-                </button>
-              </div>
-              <button
-                type="button"
-                aria-label="Desfazer (Ctrl+Z)"
-                title="Desfazer (Ctrl+Z)"
-                onClick={undo}
-                className="floating-icon-btn"
-              >
-                <Undo2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Refazer (Ctrl+Y)"
-                title="Refazer (Ctrl+Y)"
-                onClick={redo}
-                className="floating-icon-btn"
-              >
-                <Redo2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Atalhos de teclado"
-                title="Atalhos de teclado (?)"
-                onClick={() => setShortcutsOpen(true)}
-                className="floating-icon-btn hidden sm:inline-flex"
-              >
-                <Keyboard className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Configurações"
-                title="Configurações"
-                onClick={() => setSettingsOpen(true)}
-                className="floating-icon-btn"
-              >
-                <Settings className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Apresentar protótipo"
-                title="Apresentar protótipo"
-                onClick={() => setPresentOpen(true)}
-                className="floating-icon-btn"
-              >
-                <Play className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  exportObjectsToSVG(selectedObjects.length ? selectedObjects : objects, activeProject?.name || 'design');
-                  showToast('SVG exportado');
-                }}
-                className="ml-0.5 h-8 px-3.5 rounded-full text-white text-[11.5px] font-semibold whitespace-nowrap shrink-0 shadow-sm hover:opacity-95 active:scale-95 transition-all"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
-                Exportar
-              </button>
-            </div>
-          </header>
-
-          {/* Full-Bleed Infinite Canvas Stage with Floating Side Panels */}
+          {/* Full-Bleed Infinite Canvas Stage with Authentic Figma UI3 Floating Side Panels */}
           <div className="absolute inset-0 overflow-hidden">
             {!uiHidden && activeProject && activePage && (
-              <SidePanel side="left" label="Camadas" defaultWidth={268}>
+              <SidePanel side="left" label="Camadas" defaultWidth={248}>
                 <LeftPanel
+                  headerSlot={
+                    <div className="flex items-center gap-0.5">
+                      <EditorMenuBar
+                        groups={[
+                          {
+                            id: 'file',
+                            label: 'Arquivo',
+                            items: [
+                              { label: 'Tela de Início', onSelect: () => setView('home') },
+                              {
+                                label: 'Novo design',
+                                onSelect: () => {
+                                  const np = createNewProject('Novo Design', 'design', 'liquid-glass');
+                                  setWorkspace((ws) => ({ ...ws, activeProjectId: np.id, projects: [np, ...ws.projects] }));
+                                  setSelectedIds([]);
+                                },
+                              },
+                              null,
+                              { label: 'Importar (.json / .svg)', onSelect: () => importInputRef.current?.click() },
+                              { label: 'Salvar projeto (.json)', onSelect: () => activeProject && exportProjectJSON(activeProject) },
+                              { label: 'Configurações da plataforma', onSelect: () => setSettingsOpen(true) },
+                            ],
+                          },
+                          {
+                            id: 'edit',
+                            label: 'Editar',
+                            items: [
+                              { label: 'Desfazer', shortcut: 'Ctrl+Z', onSelect: undo },
+                              { label: 'Refazer', shortcut: 'Ctrl+Y', onSelect: redo },
+                              null,
+                              { label: 'Copiar', shortcut: 'Ctrl+C', disabled: !selectedIds.length, onSelect: copySelected },
+                              { label: 'Colar', shortcut: 'Ctrl+V', disabled: !clipboard, onSelect: pasteClipboard },
+                              { label: 'Duplicar', shortcut: 'Ctrl+D', disabled: !selectedIds.length, onSelect: duplicateSelected },
+                              {
+                                label: 'Copiar estilo',
+                                shortcut: 'Ctrl+Alt+C',
+                                disabled: !selectedObjects.length,
+                                onSelect: () => {
+                                  const src = selectedObjects[0];
+                                  if (!src) return;
+                                  setCopiedStyle(deepClone({
+                                    fill: src.fill,
+                                    stroke: src.stroke,
+                                    effects: src.effects,
+                                    opacity: src.opacity,
+                                    blendMode: src.blendMode,
+                                    radius: src.radius,
+                                    corners: src.corners,
+                                    cornerSmoothing: src.cornerSmoothing,
+                                    ts: src.ts,
+                                  }));
+                                  showToast('Estilo copiado');
+                                },
+                              },
+                              {
+                                label: 'Colar estilo',
+                                shortcut: 'Ctrl+Alt+V',
+                                disabled: !copiedStyle || !selectedIds.length,
+                                onSelect: () => {
+                                  if (!copiedStyle || !selectedIds.length) return;
+                                  updateObjectsByIds(selectedIds, (o) => {
+                                    if (copiedStyle.fill) o.fill = deepClone(copiedStyle.fill);
+                                    if (copiedStyle.stroke) o.stroke = deepClone(copiedStyle.stroke);
+                                    if (copiedStyle.effects) o.effects = deepClone(copiedStyle.effects);
+                                    if (copiedStyle.opacity != null) o.opacity = copiedStyle.opacity;
+                                    if (copiedStyle.blendMode) o.blendMode = copiedStyle.blendMode;
+                                    if (copiedStyle.radius != null && o.type !== 'text') o.radius = copiedStyle.radius;
+                                    if (copiedStyle.ts && o.type === 'text') o.ts = { ...(o.ts || {}), ...deepClone(copiedStyle.ts) };
+                                  });
+                                  showToast('Estilo colado');
+                                },
+                              },
+                              null,
+                              { label: 'Excluir seleção', shortcut: 'Del', disabled: !selectedIds.length, onSelect: deleteSelected },
+                            ],
+                          },
+                          {
+                            id: 'view',
+                            label: 'Visualizar',
+                            items: [
+                              { label: 'Ajustar à tela', shortcut: 'Shift+1', onSelect: zoomToFit },
+                              { label: 'Zoom 100%', shortcut: 'Shift+0', onSelect: () => handleZoomAction('1') },
+                              { label: 'Aproximar', shortcut: 'Ctrl++', onSelect: () => handleZoomAction('in') },
+                              { label: 'Afastar', shortcut: 'Ctrl+-', onSelect: () => handleZoomAction('out') },
+                              null,
+                              { label: prefs.showRulers ? 'Ocultar réguas' : 'Mostrar réguas', shortcut: 'Shift+R', onSelect: () => setPrefs((p) => ({ ...p, showRulers: !p.showRulers })) },
+                              { label: uiHidden ? 'Mostrar interface' : 'Ocultar interface', shortcut: 'Ctrl+\\', onSelect: () => setUiHidden((v) => !v) },
+                              { label: rightTab === 'inspect' ? 'Modo Design' : 'Modo Dev / Inspecionar', shortcut: 'Shift+D', onSelect: () => setRightTab((t) => (t === 'inspect' ? 'design' : 'inspect')) },
+                            ],
+                          },
+                          {
+                            id: 'object',
+                            label: 'Objeto',
+                            items: [
+                              { label: 'Agrupar / Desagrupar', shortcut: 'Ctrl+G', disabled: !selectedIds.length, onSelect: handleGroupToggle },
+                              { label: 'Auto Layout', shortcut: 'Shift+A', disabled: !selectedIds.length, onSelect: handleAutoLayoutToggle },
+                              { label: 'Usar / Soltar máscara', shortcut: 'Ctrl+Alt+M', disabled: !selectedIds.length, onSelect: handleToggleMask },
+                              null,
+                              { label: 'Trazer para frente', shortcut: 'Ctrl+Shift+]', disabled: !selectedIds.length, onSelect: () => layerOrder('front') },
+                              { label: 'Enviar para trás', shortcut: 'Ctrl+Shift+[', disabled: !selectedIds.length, onSelect: () => layerOrder('back') },
+                              { label: 'Girar 90°', disabled: !selectedIds.length, onSelect: () => updateObjectsByIds(selectedIds, (o) => { o.rotation = ((o.rotation || 0) + 90) % 360; }) },
+                              { label: 'Inverter horizontal', shortcut: 'Shift+H', disabled: !selectedIds.length, onSelect: () => updateObjectsByIds(selectedIds, (o) => { o.flipX = !o.flipX; }) },
+                              { label: 'Inverter vertical', shortcut: 'Shift+V', disabled: !selectedIds.length, onSelect: () => updateObjectsByIds(selectedIds, (o) => { o.flipY = !o.flipY; }) },
+                            ],
+                          },
+                          {
+                            id: 'vector',
+                            label: 'Vetor',
+                            items: [
+                              { label: 'Editar nós e curvas Bézier', shortcut: 'Enter', disabled: selectedIds.length !== 1, onSelect: startEditVector },
+                              { label: 'Ferramenta Caneta', shortcut: 'P', onSelect: () => setActiveTool('pen') },
+                              { label: 'Ferramenta Lápis', shortcut: 'Shift+P', onSelect: () => setActiveTool('pencil') },
+                              null,
+                              { label: 'União booleana', shortcut: 'Alt+Shift+U', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('union') },
+                              { label: 'Subtrair', shortcut: 'Alt+Shift+S', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('subtract') },
+                              { label: 'Interseção', shortcut: 'Alt+Shift+I', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('intersect') },
+                              { label: 'Excluir sobreposição', shortcut: 'Alt+Shift+E', disabled: selectedIds.length < 2, onSelect: () => handleBooleanOp('exclude') },
+                              { label: 'Nivelar (Flatten)', shortcut: 'Alt+Shift+F', disabled: !selectedIds.length, onSelect: () => handleBooleanOp('flatten') },
+                            ],
+                          },
+                          {
+                            id: 'export',
+                            label: 'Exportar',
+                            items: [
+                              { label: 'Exportar SVG', onSelect: () => exportObjectsToSVG(selectedObjects.length ? selectedObjects : objects, activeProject?.name || 'design') },
+                              { label: 'Exportar PNG 2x', onSelect: () => { void exportObjectsToPNG(selectedObjects.length ? selectedObjects : objects, activeProject?.name || 'design', 2); } },
+                              {
+                                label: `Exportar todos os Slices (${objects.filter((o) => o.type === 'slice').length})`,
+                                disabled: objects.filter((o) => o.type === 'slice').length === 0,
+                                onSelect: () => {
+                                  void exportAllSlicesZip(objects, activeProject?.name || 'design').then((n) => {
+                                    showToast(n ? `${n} slice(s) exportados em .zip` : 'Nenhum slice encontrado');
+                                  });
+                                },
+                              },
+                              null,
+                              { label: 'Baixar código + dados (.zip)', onSelect: () => { void downloadFullSourceZip(workspace, prefs).then(({ fileCount }) => showToast(`Pacote completo baixado (${fileCount} arquivos)`)); } },
+                            ],
+                          },
+                          {
+                            id: 'help',
+                            label: 'Ajuda',
+                            items: [
+                              { label: 'Ações rápidas', shortcut: 'Ctrl+/', onSelect: () => setPaletteOpen(true) },
+                              { label: 'Atalhos de teclado', shortcut: '?', onSelect: () => setShortcutsOpen(true) },
+                            ],
+                          },
+                        ] satisfies MenuGroup[]}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setView('home')}
+                        aria-label="Voltar para Tela de Início"
+                        title="Tela de Início"
+                        className="w-6 h-6 rounded-[6px] hover:bg-[var(--bg-hover)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+                      >
+                        <Home className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  }
+                  projectTitle={activeProject?.name || ''}
+                  onRenameProject={(name) => {
+                    setWorkspace((ws) => ({
+                      ...ws,
+                      projects: ws.projects.map((p) =>
+                        p.id === activeProject?.id ? { ...p, name, updatedAt: Date.now() } : p
+                      ),
+                    }));
+                  }}
                   pages={activeProject.pages}
                   activePageId={activePage.id}
                   objects={objects}
@@ -1898,6 +1807,8 @@ export default function App() {
                 snapThreshold={prefs.snapThreshold}
                 showSmartDistances={prefs.showSmartDistances}
                 highQualityGlassWhileDragging={prefs.highQualityGlassWhileDragging}
+                dragQuality={prefs.dragQuality || (prefs.highQualityGlassWhileDragging ? 'full' : 'ultra-fast')}
+                viewportCulling={prefs.viewportCulling !== false}
                 defaultFont={prefs.defaultFont}
                 vectorEdit={vectorEdit}
                 editingTextId={editingTextId}
@@ -2055,17 +1966,91 @@ export default function App() {
                 }}
                 onOpenCommandPalette={() => setPaletteOpen(true)}
                 onToggleDevMode={() => setRightTab((t) => (t === 'inspect' ? 'design' : 'inspect'))}
+                onOpenIconsTab={() => {
+                  setUiHidden(false);
+                  setLeftTab('icons');
+                }}
+                onOpenGenerators={(tab) => {
+                  setGeneratorsTab(tab || 'wave');
+                  setGeneratorsOpen(true);
+                }}
               />
             </div>
 
             {!uiHidden && activeProject && (
-              <SidePanel side="right" label="Propriedades" defaultWidth={292}>
+              <SidePanel side="right" label="Propriedades" defaultWidth={280}>
                 <RightInspector
-                tab={rightTab}
-                onChangeTab={setRightTab}
-                zoom={zoom}
-                onZoomAction={handleZoomAction}
-                pages={activeProject.pages}
+                  headerSlot={
+                    <div className="flex items-center justify-between gap-1 w-full">
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          aria-label="Desfazer (Ctrl+Z)"
+                          title="Desfazer (Ctrl+Z)"
+                          onClick={undo}
+                          className="w-6 h-6 rounded-[6px] hover:bg-[var(--bg-hover)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+                        >
+                          <Undo2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Refazer (Ctrl+Y)"
+                          title="Refazer (Ctrl+Y)"
+                          onClick={redo}
+                          className="w-6 h-6 rounded-[6px] hover:bg-[var(--bg-hover)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+                        >
+                          <Redo2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Atalhos de teclado"
+                          title="Atalhos de teclado (?)"
+                          onClick={() => setShortcutsOpen(true)}
+                          className="w-6 h-6 rounded-[6px] hover:bg-[var(--bg-hover)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+                        >
+                          <Keyboard className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Configurações"
+                          title="Configurações"
+                          onClick={() => setSettingsOpen(true)}
+                          className="w-6 h-6 rounded-[6px] hover:bg-[var(--bg-hover)] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] transition-colors"
+                        >
+                          <Settings className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Apresentar protótipo"
+                          title="Apresentar protótipo"
+                          onClick={() => setPresentOpen(true)}
+                          className="w-6 h-6 rounded-[6px] hover:bg-[var(--bg-hover)] flex items-center justify-center text-[var(--text)] transition-colors"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            exportObjectsToSVG(selectedObjects.length ? selectedObjects : objects, activeProject?.name || 'design');
+                            showToast('SVG exportado');
+                          }}
+                          className="h-6 px-2.5 rounded-[6px] text-white text-[10.5px] font-semibold whitespace-nowrap shrink-0 hover:opacity-95 active:scale-95 transition-all"
+                          style={{ backgroundColor: 'var(--accent)' }}
+                        >
+                          Exportar
+                        </button>
+                      </div>
+                    </div>
+                  }
+                  pageBg={prefs.canvasBg || (prefs.theme === 'light' ? '#E5E5E5' : '#1E1E1E')}
+                  onChangePageBg={(hex) => setPrefs((p) => ({ ...p, canvasBg: hex }))}
+                  tab={rightTab}
+                  onChangeTab={setRightTab}
+                  zoom={zoom}
+                  onZoomAction={handleZoomAction}
+                  pages={activeProject.pages}
                 selectedObjects={selectedObjects}
                 allObjects={objects}
                 onUpdateObjects={updateObjectsByIds}

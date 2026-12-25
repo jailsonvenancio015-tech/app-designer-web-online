@@ -61,6 +61,9 @@ interface LeftPanelProps {
   onInsertIcon?: (payload: InsertIconPayload) => void;
   defaultAccent?: string;
   tools?: React.ReactNode;
+  headerSlot?: React.ReactNode;
+  projectTitle?: string;
+  onRenameProject?: (name: string) => void;
 }
 
 function LayerIcon({ obj }: { obj: CanvasObject }) {
@@ -105,6 +108,9 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   onInsertIcon,
   defaultAccent,
   tools,
+  headerSlot,
+  projectTitle,
+  onRenameProject,
 }) => {
   const [internalTab, setInternalTab] = useState<LeftTab>('file');
   const tab = activeTab ?? internalTab;
@@ -116,6 +122,8 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+  const [renamingPageId, setRenamingPageId] = useState<string | null>(null);
+  const [renamePageValue, setRenamePageValue] = useState('');
   const [dragId, setDragId] = useState<string | null>(null);
 
   const parentMap = useMemo(() => {
@@ -337,26 +345,51 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
 
   return (
     <aside className="flex-1 min-h-0 bg-transparent flex flex-col no-select">
+      {/* Real Figma UI3 Left Panel Header: Menu / Home + Project Name */}
+      {(headerSlot || projectTitle !== undefined) && (
+        <div className="px-2.5 pt-2 pb-2 border-b border-[var(--border-subtle)] shrink-0 space-y-1">
+          {headerSlot && (
+            <div className="h-6 pr-7 flex items-center gap-1">
+              {headerSlot}
+            </div>
+          )}
+          {projectTitle !== undefined && (
+            <div className="px-1">
+              <input
+                type="text"
+                aria-label="Nome do projeto"
+                value={projectTitle}
+                onChange={(e) => onRenameProject?.(e.target.value)}
+                className="w-full bg-transparent text-[12.5px] font-semibold text-[var(--text)] outline-none rounded px-1 -mx-1 py-0.5 hover:bg-[var(--bg-input)] focus:bg-[var(--bg-input)] focus:ring-1 focus:ring-[var(--accent)] truncate"
+              />
+              <div className="text-[10.5px] text-[var(--text-muted)] leading-none mt-0.5">
+                Rascunhos
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Tabs */}
-      <div role="tablist" className="h-10 px-2 border-b border-[var(--border-subtle)] flex items-center justify-between gap-0.5 shrink-0 overflow-x-auto no-scrollbar">
+      <div role="tablist" className="h-9 px-2 border-b border-[var(--border-subtle)] flex items-center justify-between gap-0.5 shrink-0 overflow-x-auto no-scrollbar">
         <button
           type="button"
           role="tab"
           aria-selected={tab === 'file'}
           onClick={() => setTab('file')}
-          className={`h-full px-1 text-[10.5px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
-            tab === 'file' ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
+          className={`h-7 px-2 rounded-[6px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+            tab === 'file' ? 'bg-[var(--bg-hover)] text-[var(--text)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text)]'
           }`}
         >
-          Camadas
+          Arquivo
         </button>
         <button
           type="button"
           role="tab"
           aria-selected={tab === 'assets'}
           onClick={() => setTab('assets')}
-          className={`h-full px-1 text-[10.5px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
-            tab === 'assets' ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
+          className={`h-7 px-2 rounded-[6px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+            tab === 'assets' ? 'bg-[var(--bg-hover)] text-[var(--text)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text)]'
           }`}
         >
           Ativos
@@ -366,8 +399,8 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
           role="tab"
           aria-selected={tab === 'icons'}
           onClick={() => setTab('icons')}
-          className={`h-full px-1 text-[10.5px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
-            tab === 'icons' ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
+          className={`h-7 px-1.5 rounded-[6px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+            tab === 'icons' ? 'bg-[var(--bg-hover)] text-[var(--text)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text)]'
           }`}
         >
           Ícones
@@ -377,8 +410,8 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
           role="tab"
           aria-selected={tab === 'palettes'}
           onClick={() => setTab('palettes')}
-          className={`h-full px-1 text-[10.5px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
-            tab === 'palettes' ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
+          className={`h-7 px-1.5 rounded-[6px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+            tab === 'palettes' ? 'bg-[var(--bg-hover)] text-[var(--text)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text)]'
           }`}
         >
           Estilos
@@ -389,11 +422,11 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
             role="tab"
             aria-selected={tab === 'tools'}
             onClick={() => setTab('tools')}
-            className={`h-full px-1 text-[10.5px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
-              tab === 'tools' ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
+            className={`h-7 px-1.5 rounded-[6px] text-[10.5px] font-medium transition-colors whitespace-nowrap ${
+              tab === 'tools' ? 'bg-[var(--bg-hover)] text-[var(--text)] font-semibold' : 'text-[var(--text-muted)] hover:text-[var(--text)]'
             }`}
           >
-            Ferram.
+            Mais
           </button>
         )}
       </div>
@@ -414,24 +447,47 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
               </button>
             </div>
             <div className="space-y-0.5 max-h-28 overflow-y-auto">
-              {pages.map((pg) => (
-                <button
-                  key={pg.id}
-                  type="button"
-                  onClick={() => onSelectPage(pg.id)}
-                  onDoubleClick={() => {
-                    const next = window.prompt('Renomear página:', pg.name);
-                    if (next?.trim()) onRenamePage(pg.id, next.trim());
-                  }}
-                  className={`w-full px-2 py-1 rounded-md text-left text-[11px] truncate transition-colors ${
-                    pg.id === activePageId
-                      ? 'bg-[var(--bg-hover)] text-[var(--text)] font-medium'
-                      : 'text-[var(--text-sec)] hover:bg-[var(--bg-input)]'
-                  }`}
-                >
-                  {pg.name}
-                </button>
-              ))}
+              {pages.map((pg) =>
+                renamingPageId === pg.id ? (
+                  <input
+                    key={pg.id}
+                    autoFocus
+                    aria-label="Renomear página"
+                    value={renamePageValue}
+                    onChange={(e) => setRenamePageValue(e.target.value)}
+                    onBlur={() => {
+                      if (renamePageValue.trim()) onRenamePage(pg.id, renamePageValue.trim());
+                      setRenamingPageId(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        if (renamePageValue.trim()) onRenamePage(pg.id, renamePageValue.trim());
+                        setRenamingPageId(null);
+                      }
+                      if (e.key === 'Escape') setRenamingPageId(null);
+                    }}
+                    className="studio-input h-6 px-2 text-[11px] w-full"
+                  />
+                ) : (
+                  <button
+                    key={pg.id}
+                    type="button"
+                    onClick={() => onSelectPage(pg.id)}
+                    onDoubleClick={() => {
+                      setRenamingPageId(pg.id);
+                      setRenamePageValue(pg.name);
+                    }}
+                    title="Clique duplo para renomear"
+                    className={`w-full px-2 py-1 rounded-md text-left text-[11px] truncate transition-colors ${
+                      pg.id === activePageId
+                        ? 'bg-[var(--bg-hover)] text-[var(--text)] font-medium'
+                        : 'text-[var(--text-sec)] hover:bg-[var(--bg-input)]'
+                    }`}
+                  >
+                    {pg.name}
+                  </button>
+                )
+              )}
             </div>
           </div>
 

@@ -43,7 +43,17 @@ import { loadGoogleFont } from '../utils/fonts';
 import { makeBaseObject } from '../utils/store';
 import { childrenOf, frameLocalInsetClip, paintOrder } from '../utils/frames';
 import { perFrame } from '../utils/perFrame';
-import type { DoubleClickCanvasMode, MiddleButtonMode, WheelMode } from '../types/editor';
+import {
+  computeWorldViewport,
+  getRenderQualityTier,
+  isObjectInViewport,
+} from '../utils/perf';
+import type {
+  DoubleClickCanvasMode,
+  DragQualityMode,
+  MiddleButtonMode,
+  WheelMode,
+} from '../types/editor';
 
 export interface VectorEditState {
   nodes: VectorNode[];
@@ -66,6 +76,8 @@ interface CanvasStageProps {
   snapThreshold: number;
   showSmartDistances: boolean;
   highQualityGlassWhileDragging: boolean;
+  dragQuality?: DragQualityMode;
+  viewportCulling?: boolean;
   defaultFont: string;
   vectorEdit: VectorEditState | null;
   editingTextId: string | null;
@@ -95,13 +107,23 @@ function getGlassEffect(obj: CanvasObject | undefined): EffectItem | undefined {
   return obj?.effects?.find((f) => f.enabled && f.type === 'glass');
 }
 
-function buildObjectVisuals(obj: CanvasObject, isDragging: boolean, highQualityDrag: boolean) {
+function buildObjectVisuals(
+  obj: CanvasObject,
+  isDragging: boolean,
+  highQualityDrag: boolean,
+  reducedMode = false
+) {
   const shadows: string[] = [];
   const filters: string[] = [];
   const backdrops: string[] = [];
   const overlays: Array<{ className?: string; style: React.CSSProperties }> = [];
   const svgFilters: string[] = [];
   let borderOverride: string | undefined;
+
+  if (reducedMode) {
+    // Lightweight fast preview for margin/far-zoomed objects (zero SVG/backdrop filters)
+    return { shadows, filters, backdrops, overlays, svgFilters, borderOverride };
+  }
 
   for (const fx of obj.effects || []) {
     if (!fx.enabled) continue;
@@ -506,6 +528,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   snapThreshold,
   showSmartDistances,
   highQualityGlassWhileDragging,
+  dragQuality = 'ultra-fast',
+  viewportCulling = true,
   defaultFont,
   vectorEdit,
   editingTextId,
@@ -539,6 +563,35 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   const lastGuideSigRef = useRef('');
 
   const [isDragging, setIsDragging] = useState(false);
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1440,
+    h: typeof window !== 'undefined' ? window.innerHeight : 900,
+  }));
+  const effectiveDragQuality: DragQualityMode = highQualityGlassWhileDragging ? 'full' : dragQuality;
+
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const syncSize = () => {
+      const r = vp.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        setViewportSize((prev) =>
+          Math.abs(prev.w - r.width) > 4 || Math.abs(prev.h - r.height) > 4
+            ? { w: Math.round(r.width), h: Math.round(r.height) }
+            : prev
+        );
+      }
+    };
+    syncSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(syncSize);
+      ro.observe(vp);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', syncSize);
+    return () => window.removeEventListener('resize', syncSize);
+  }, []);
+
   const [smartGuides, setSmartGuides] = useState<GuideLine[]>([]);
   const [resizeBrackets, setResizeBrackets] = useState<ResizeMatchBracket[]>([]);
   const [gapCallouts, setGapCallouts] = useState<GapCallout[]>([]);
@@ -852,37 +905,68 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     const extraV = guides.filter((g) => g.orientation === 'v').map((g) => g.position);
     const extraH = guides.filter((g) => g.orientation === 'h').map((g) => g.position);
 
-    // Cache DOM elements for zero-rerender 120fps GPU-composited dragging
+    // Cache DOM elements + base transforms for zero-rerender GPU translate3d dragging + LOD proxy
     const vpEl = viewportRef.current;
-    const objEls = movingItems.map((m) => ({
-      id: m.id,
-      x: m.x,
-      y: m.y,
-      el: vpEl?.querySelector<HTMLElement>(`[data-obj-id="${m.id}"]`) || null,
-    }));
-    const selEls = nextSel
-      .map((id) => ({
+    const objEls = movingItems.map((m) => {
+      const el = vpEl?.querySelector<HTMLElement>(`[data-obj-id="${m.id}"]`) || null;
+      return {
+        id: m.id,
+        x: m.x,
+        y: m.y,
+        el,
+        baseTransform: el ? el.style.transform : '',
+        prevLod: el ? el.getAttribute('data-lod') : null,
+      };
+    });
+    const selEls = nextSel.map((id) => {
+      const el = vpEl?.querySelector<HTMLElement>(`[data-sel-overlay="${id}"]`) || null;
+      return {
         id,
-        el: vpEl?.querySelector<HTMLElement>(`[data-sel-overlay="${id}"]`) || null,
-        orig: movingItems.find((m) => m.id === id),
-      }))
-      .filter((s) => s.el && s.orig);
+        el,
+        baseTransform: el ? el.style.transform : '',
+      };
+    });
 
     let lastDx = 0;
     let lastDy = 0;
     lastGuideSigRef.current = '';
 
-    const onMove = perFrame((ev: PointerEvent) => {
+    const lodAttr =
+      effectiveDragQuality === 'ultra-fast'
+        ? 'proxy'
+        : effectiveDragQuality === 'balanced'
+          ? 'reduced'
+          : null;
+
+    const activateDragLod = () => {
+      if (moved) return;
+      moved = true;
+      if (lodAttr) {
+        objEls.forEach((item) => {
+          if (item.el) {
+            item.el.setAttribute('data-lod', lodAttr);
+            item.el.style.willChange = 'transform';
+          }
+        });
+      } else {
+        objEls.forEach((item) => {
+          if (item.el) item.el.style.willChange = 'transform';
+        });
+      }
+      selEls.forEach((s) => {
+        if (!s.el && vpEl) {
+          s.el = vpEl.querySelector<HTMLElement>(`[data-sel-overlay="${s.id}"]`);
+          s.baseTransform = s.el ? s.el.style.transform : '';
+        }
+        if (s.el) s.el.style.willChange = 'transform';
+      });
+    };
+
+    const onMoveFrame = perFrame((ev: PointerEvent) => {
       const cur = screenToWorld(ev.clientX, ev.clientY);
       let dx = cur.x - startWorld.x;
       let dy = cur.y - startWorld.y;
-      if (!moved && Math.hypot(dx, dy) > 2) {
-        moved = true;
-        if (!highQualityGlassWhileDragging) setIsDragging(true);
-        objEls.forEach((item) => {
-          if (item.el) item.el.style.willChange = 'left, top';
-        });
-      }
+      if (!moved && Math.hypot(dx, dy) > 2) activateDragLod();
       if (!moved) return;
 
       if (snapEnabled && nextSel.length === 1) {
@@ -911,27 +995,52 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       lastDx = Math.round(dx);
       lastDy = Math.round(dy);
 
-      // Update positions directly on DOM nodes — zero React tree diff while moving!
+      // Pure GPU compositor translate3d — zero layout reflow, zero paint, zero React diff!
+      const shift = `translate3d(${lastDx}px, ${lastDy}px, 0) `;
       for (const item of objEls) {
         if (item.el) {
-          item.el.style.left = `${item.x + lastDx}px`;
-          item.el.style.top = `${item.y + lastDy}px`;
+          item.el.style.transform = item.baseTransform ? `${shift}${item.baseTransform}` : shift.trim();
         }
       }
       for (const sel of selEls) {
-        if (sel.el && sel.orig) {
-          sel.el.style.left = `${sel.orig.x + lastDx}px`;
-          sel.el.style.top = `${sel.orig.y + lastDy}px`;
+        if (!sel.el && vpEl) {
+          sel.el = vpEl.querySelector<HTMLElement>(`[data-sel-overlay="${sel.id}"]`);
+          sel.baseTransform = sel.el ? sel.el.style.transform : '';
+          if (sel.el) sel.el.style.willChange = 'transform';
+        }
+        if (sel.el) {
+          sel.el.style.transform = sel.baseTransform ? `${shift}${sel.baseTransform}` : shift.trim();
         }
       }
     });
 
+    const onMove = (ev: PointerEvent) => {
+      if (!moved) {
+        const cur = screenToWorld(ev.clientX, ev.clientY);
+        if (Math.hypot(cur.x - startWorld.x, cur.y - startWorld.y) > 2) {
+          activateDragLod();
+        }
+      }
+      onMoveFrame(ev);
+    };
+
     const onUp = () => {
-      onMove.flush();
+      onMoveFrame.flush();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       objEls.forEach((item) => {
-        if (item.el) item.el.style.willChange = '';
+        if (item.el) {
+          item.el.style.willChange = '';
+          item.el.style.transform = item.baseTransform;
+          if (item.prevLod) item.el.setAttribute('data-lod', item.prevLod);
+          else item.el.removeAttribute('data-lod');
+        }
+      });
+      selEls.forEach((s) => {
+        if (s.el) {
+          s.el.style.willChange = '';
+          s.el.style.transform = s.baseTransform;
+        }
       });
       setIsDragging(false);
       lastGuideSigRef.current = '';
@@ -967,7 +1076,12 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     const others = objects.filter((o) => o.visible && o.id !== obj.id);
     const extraV = guides.filter((g) => g.orientation === 'v').map((g) => g.position);
     const extraH = guides.filter((g) => g.orientation === 'h').map((g) => g.position);
-    setIsDragging(true);
+    const objEl = viewportRef.current?.querySelector<HTMLElement>(`[data-obj-id="${obj.id}"]`) || null;
+    const prevLod = objEl?.getAttribute('data-lod') || null;
+    if (objEl && effectiveDragQuality !== 'full') {
+      objEl.setAttribute('data-lod', effectiveDragQuality === 'ultra-fast' ? 'proxy' : 'reduced');
+    }
+    setIsDragging(effectiveDragQuality !== 'full');
 
     const onMove = perFrame((ev: PointerEvent) => {
       const cur = screenToWorld(ev.clientX, ev.clientY);
@@ -1031,6 +1145,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       onMove.flush();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      if (objEl) {
+        if (prevLod) objEl.setAttribute('data-lod', prevLod);
+        else objEl.removeAttribute('data-lod');
+      }
       setIsDragging(false);
       setSmartGuides([]);
       setResizeBrackets([]);
@@ -1059,6 +1177,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     const tail = `${rot3d}${obj.flipX || obj.flipY ? ` scale(${obj.flipX ? -1 : 1}, ${obj.flipY ? -1 : 1})` : ''}${skewX ? ` skewX(${skewX}deg)` : ''}${skewY ? ` skewY(${skewY}deg)` : ''}`;
     let lastDeg = obj.rotation || 0;
 
+    const prevLod = objEl?.getAttribute('data-lod') || null;
+    if (objEl && effectiveDragQuality !== 'full') {
+      objEl.setAttribute('data-lod', effectiveDragQuality === 'ultra-fast' ? 'proxy' : 'reduced');
+    }
     const onMove = perFrame((ev: PointerEvent) => {
       const cur = screenToWorld(ev.clientX, ev.clientY);
       let deg = Math.round((Math.atan2(cur.y - cy, cur.x - cx) * 180) / Math.PI + 90);
@@ -1071,6 +1193,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       onMove.flush();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      if (objEl) {
+        if (prevLod) objEl.setAttribute('data-lod', prevLod);
+        else objEl.removeAttribute('data-lod');
+      }
       if (lastDeg !== (obj.rotation || 0)) {
         const finalDeg = lastDeg;
         onUpdateObjects([obj.id], (o) => { o.rotation = finalDeg; }, true);
@@ -1174,7 +1300,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       }
     }
 
-    // Pan with Middle Mouse, Space, or Hand Tool (GPU-composited 120fps)
+    // Pan with Middle Mouse, Space, or Hand Tool (GPU-composited 120fps + zero-rerender LOD)
     if (e.button === 1 || spaceDownRef.current || activeTool === 'hand') {
       e.preventDefault();
       const sx = e.clientX - panX;
@@ -1182,7 +1308,9 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       let nextPanX = panX;
       let nextPanY = panY;
       const worldEl = worldRef.current;
+      const vpEl = viewportRef.current;
       if (worldEl) worldEl.style.willChange = 'transform';
+      if (vpEl && effectiveDragQuality !== 'full') vpEl.setAttribute('data-panning', '1');
       const mv = perFrame((ev: PointerEvent) => {
         nextPanX = ev.clientX - sx;
         nextPanY = ev.clientY - sy;
@@ -1193,6 +1321,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       const up = () => {
         mv.flush();
         if (worldEl) worldEl.style.willChange = '';
+        if (vpEl) vpEl.removeAttribute('data-panning');
         window.removeEventListener('pointermove', mv);
         window.removeEventListener('pointerup', up);
         onSetView(zoom, nextPanX, nextPanY);
@@ -1633,15 +1762,51 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     });
   };
 
+  const innerViewport = useMemo(
+    () => computeWorldViewport(viewportSize.w, viewportSize.h, panX, panY, zoom, 80),
+    [viewportSize.w, viewportSize.h, panX, panY, zoom]
+  );
+  const outerViewport = useMemo(
+    () => computeWorldViewport(viewportSize.w, viewportSize.h, panX, panY, zoom, 420),
+    [viewportSize.w, viewportSize.h, panX, panY, zoom]
+  );
+
+  const qualityTiers = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof getRenderQualityTier>>();
+    const selSet = new Set(selectedIds);
+    for (const o of objects) {
+      if (!o.visible) continue;
+      const inOuter = isObjectInViewport(o, outerViewport);
+      const inInner = inOuter && isObjectInViewport(o, innerViewport);
+      map.set(
+        o.id,
+        getRenderQualityTier({
+          inInnerViewport: inInner,
+          inOuterViewport: inOuter,
+          isHeld: false,
+          isPanning: false,
+          isSelected: selSet.has(o.id),
+          zoom,
+          viewportCulling,
+          dragQuality: effectiveDragQuality,
+        })
+      );
+    }
+    return map;
+  }, [objects, selectedIds, innerViewport, outerViewport, zoom, viewportCulling, effectiveDragQuality]);
+
   const globalSvgFilters = useMemo(() => {
     const arr: string[] = [];
     objects.forEach((o) => {
       if (!o.visible) return;
-      const v = buildObjectVisuals(o, isDragging, highQualityGlassWhileDragging);
+      const tier = qualityTiers.get(o.id) || 'full';
+      // Skip expensive SVG filter compilation for off-screen / reduced objects
+      if (tier !== 'full') return;
+      const v = buildObjectVisuals(o, isDragging, effectiveDragQuality === 'full', false);
       arr.push(...v.svgFilters);
     });
     return arr.join('');
-  }, [objects, isDragging, highQualityGlassWhileDragging]);
+  }, [objects, qualityTiers, isDragging, effectiveDragQuality]);
 
   const rulerTicksH = useMemo(() => {
     if (!showRulers) return [];
@@ -1713,11 +1878,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         <defs dangerouslySetInnerHTML={{ __html: globalSvgFilters }} />
       </svg>
 
-      {/* Rulers positioned cleanly below floating top header */}
+      {/* Flush Figma-exact viewport rulers at top: 0 / left: 0 */}
       {showRulers && (
         <>
           <div
-            className="canvas-ruler-h absolute top-[60px] left-5 right-0 h-5 z-30 border-t border-b border-[var(--border)] overflow-hidden pointer-events-none"
+            className="canvas-ruler-h absolute top-0 left-5 right-0 h-5 z-30 border-b border-[var(--border)] overflow-hidden pointer-events-none"
             style={{ backgroundColor: 'var(--ruler-bg)' }}
           >
             {rulerTicksH.map((t) => {
@@ -1737,11 +1902,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             })}
           </div>
           <div
-            className="canvas-ruler-v absolute top-[80px] left-0 bottom-0 w-5 z-30 border-r border-[var(--border)] overflow-hidden pointer-events-none"
+            className="canvas-ruler-v absolute top-5 left-0 bottom-0 w-5 z-30 border-r border-[var(--border)] overflow-hidden pointer-events-none"
             style={{ backgroundColor: 'var(--ruler-bg)' }}
           >
             {rulerTicksV.map((t) => {
-              const sy = t * zoom + panY - 80;
+              const sy = t * zoom + panY - 20;
               return (
                 <div
                   key={t}
@@ -1759,7 +1924,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             })}
           </div>
           <div
-            className="canvas-ruler-corner absolute top-[60px] left-0 w-5 h-5 z-30 border-t border-r border-b border-[var(--border)] pointer-events-none"
+            className="canvas-ruler-corner absolute top-0 left-0 w-5 h-5 z-30 border-r border-b border-[var(--border)] pointer-events-none"
             style={{ backgroundColor: 'var(--ruler-bg)' }}
           />
         </>
@@ -1771,12 +1936,39 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         className="absolute inset-0 origin-top-left"
         style={{ transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoom})` }}
       >
-        {/* Canvas Objects in Figma paint order — NO clip-path wrapper divs so backdrop-filter liquid glass always refracts siblings cleanly! */}
+        {/* Canvas Objects in Figma paint order — with Viewport Culling & NO clip-path wrapper divs so backdrop-filter liquid glass always refracts siblings cleanly! */}
         {paintOrder(objects).map((obj) => {
           if (!obj.visible) return null;
+          const tier = qualityTiers.get(obj.id) || 'full';
+          if (tier === 'culled') {
+            return (
+              <div
+                key={obj.id}
+                data-obj-id={obj.id}
+                data-lod="culled"
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  left: `${obj.x}px`,
+                  top: `${obj.y}px`,
+                  width: `${obj.w}px`,
+                  height: `${obj.h}px`,
+                  visibility: 'hidden',
+                  pointerEvents: 'none',
+                  contain: 'strict',
+                  contentVisibility: 'auto',
+                }}
+              />
+            );
+          }
           const localInsetClip = frameLocalInsetClip(obj, objects);
           const wrapClip = (node: React.ReactElement<{ style?: React.CSSProperties }>) => node;
-          const v = buildObjectVisuals(obj, isDragging, highQualityGlassWhileDragging);
+          const v = buildObjectVisuals(
+            obj,
+            isDragging,
+            effectiveDragQuality === 'full',
+            tier === 'reduced'
+          );
           const clip = buildObjectClip(obj);
           const isEditingThis = editingTextId === obj.id;
           const borderRadius = obj.corners
@@ -2051,6 +2243,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                   src={obj.src}
                   alt={obj.name}
                   draggable={false}
+                  decoding="async"
+                  loading="lazy"
                   style={{
                     position: 'absolute',
                     maxWidth: 'none',
@@ -2067,7 +2261,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               {v.overlays.map((ov, idx) => (
                 <div
                   key={idx}
-                  className={`absolute inset-0 pointer-events-none ${ov.className || ''}`}
+                  className={`fx-overlay absolute inset-0 pointer-events-none ${ov.className || ''}`}
                   style={{ ...ov.style, borderRadius: 'inherit' }}
                 />
               ))}

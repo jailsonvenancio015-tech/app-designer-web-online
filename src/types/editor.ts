@@ -380,6 +380,7 @@ export type WheelMode = 'pan' | 'zoom';
 export type MiddleButtonMode = 'pan' | 'fit' | 'reset';
 export type MouseSideButtonsMode = 'undo-redo' | 'home-editor' | 'pages' | 'off';
 export type DoubleClickCanvasMode = 'text' | 'fit' | 'none';
+export type DragQualityMode = 'ultra-fast' | 'balanced' | 'full';
 
 export interface PlatformPrefs {
   theme: ThemeMode;
@@ -394,6 +395,8 @@ export interface PlatformPrefs {
   autoSave: boolean;
   showSmartDistances: boolean;
   highQualityGlassWhileDragging: boolean;
+  dragQuality?: DragQualityMode;
+  viewportCulling?: boolean;
   defaultFont: string;
   homeDisplayName?: string;
   homeViewMode?: 'grid' | 'list';

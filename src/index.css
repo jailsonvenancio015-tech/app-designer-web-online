@@ -635,3 +635,114 @@ textarea:focus-visible {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* =====================================================================
+   Real Figma UI3 Floating Panels & Compact Bottom Dock
+   ===================================================================== */
+.figma-side-panel {
+  position: fixed;
+  top: 12px;
+  bottom: 12px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--sh-panel);
+  overflow: hidden;
+  max-width: calc(100vw - 24px);
+}
+
+.figma-side-toggle {
+  position: fixed;
+  top: 12px;
+  z-index: 62;
+}
+
+.figma-floating-btn {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--sh);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.figma-floating-btn:hover {
+  background: var(--bg-hover);
+}
+
+.figma-ui3-dock {
+  background: var(--dock-bg);
+  border: 1px solid var(--dock-border);
+  border-radius: 12px;
+  box-shadow: var(--sh-panel);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+
+/* =====================================================================
+   High-Performance GPU Drag Proxy & Panning LOD (Zero-Rerender)
+   ===================================================================== */
+[data-obj-id][data-lod="proxy"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+  box-shadow: none !important;
+  outline: 1.5px dashed var(--accent) !important;
+  outline-offset: -1px !important;
+  opacity: 0.84 !important;
+  contain: layout style paint !important;
+  transition: none !important;
+}
+[data-obj-id][data-lod="proxy"] .fx-overlay {
+  display: none !important;
+}
+[data-obj-id][data-lod="proxy"] img {
+  image-rendering: auto !important;
+}
+[data-obj-id][data-lod="proxy"] .shader-anim,
+[data-obj-id][data-lod="proxy"] .prism-border-anim {
+  animation: none !important;
+}
+
+[data-obj-id][data-lod="reduced"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+}
+[data-obj-id][data-lod="reduced"] .shader-anim,
+[data-obj-id][data-lod="reduced"] .prism-border-anim {
+  animation-play-state: paused !important;
+}
+
+[data-panning="1"] [data-obj-id] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  filter: none !important;
+}
+[data-panning="1"] [data-obj-id] .fx-overlay {
+  opacity: 0.35 !important;
+}
+[data-panning="1"] .shader-anim,
+[data-panning="1"] .prism-border-anim {
+  animation-play-state: paused !important;
+}
+
+@media (max-width: 900px) {
+  .figma-side-panel {
+    top: 10px;
+    bottom: 66px;
+    max-width: calc(100vw - 20px);
+  }
+  .figma-side-toggle {
+    top: 10px;
+  }
+  .figma-ui3-dock.bottom-dock {
+    bottom: 10px;
+    max-width: calc(100vw - 16px);
+  }
+  .canvas-top-hud {
+    top: 52px !important;
+  }
+}
+

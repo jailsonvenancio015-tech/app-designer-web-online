@@ -53,15 +53,20 @@ export const EditorMenuBar: React.FC<EditorMenuBarProps> = ({ groups }) => {
           setOpen((v) => !v);
           if (!open && groups[0]) setActiveGroupId(groups[0].id);
         }}
-        className="h-8 px-2.5 rounded-full hover:bg-[var(--bg-hover)] flex items-center gap-1 text-[11.5px] font-medium whitespace-nowrap transition-colors"
+        className="h-7 px-1.5 rounded-[6px] hover:bg-[var(--bg-hover)] flex items-center gap-1 text-[11px] font-medium whitespace-nowrap transition-colors"
       >
-        <span>Menu</span>
-        <ChevronDown className="w-3 h-3 opacity-70" />
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity="0.92" />
+          <circle cx="11.25" cy="4.75" r="2.75" fill="var(--accent)" />
+          <rect x="2" y="8.5" width="5.5" height="5.5" rx="2.75" fill="currentColor" opacity="0.7" />
+          <rect x="8.5" y="8.5" width="5.5" height="5.5" rx="1.4" fill="currentColor" opacity="0.48" />
+        </svg>
+        <ChevronDown className="w-3 h-3 opacity-65" />
       </button>
 
       {open && activeGroup && (
         <div
-          className="studio-popover fixed sm:absolute left-2.5 sm:left-0 top-[58px] sm:top-11 flex overflow-hidden z-[900] w-[min(420px,calc(100vw-20px))] max-h-[calc(100dvh-80px)] overflow-y-auto"
+          className="studio-popover fixed left-3 top-[52px] flex overflow-hidden z-[900] w-[min(420px,calc(100vw-24px))] max-h-[calc(100dvh-76px)] overflow-y-auto"
           role="menu"
         >
           {/* Left Category Column */}

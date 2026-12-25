@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import type {
   DoubleClickCanvasMode,
+  DragQualityMode,
   GridStyle,
   MiddleButtonMode,
   MouseSideButtonsMode,
@@ -450,11 +451,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 <div className="space-y-2">
+                  <label className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-panel-alt)]/70 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <span className="text-[12px] font-medium block">Qualidade ao arrastar</span>
+                      <span className="text-[10.5px] text-[var(--text-muted)] block">
+                        Reduz efeitos do objeto segurado durante o movimento para fluidez máxima e restaura ao soltar.
+                      </span>
+                    </div>
+                    <select
+                      aria-label="Qualidade ao arrastar"
+                      value={prefs.dragQuality || (prefs.highQualityGlassWhileDragging ? 'full' : 'ultra-fast')}
+                      onChange={(e) => {
+                        const mode = e.target.value as DragQualityMode;
+                        onChange({
+                          ...prefs,
+                          dragQuality: mode,
+                          highQualityGlassWhileDragging: mode === 'full',
+                        });
+                      }}
+                      className="studio-input w-40 shrink-0"
+                    >
+                      <option value="ultra-fast">Ultra rápida (Proxy)</option>
+                      <option value="balanced">Balanceada (Leve)</option>
+                      <option value="full">Qualidade total</option>
+                    </select>
+                  </label>
                   <ToggleRow
-                    title="Vidro líquido completo ao arrastar"
-                    desc="Mantém refração, brilho e aberração cromática ativos durante o movimento (desative apenas em PCs muito antigos)."
-                    checked={prefs.highQualityGlassWhileDragging}
-                    onChange={(v) => set('highQualityGlassWhileDragging', v)}
+                    title="Otimização fora da tela (Culling)"
+                    desc="Descarta ou reduz automaticamente camadas fora do campo de visão para acelerar projetos grandes."
+                    checked={prefs.viewportCulling !== false}
+                    onChange={(v) => set('viewportCulling', v)}
                   />
                   <ToggleRow
                     title="Réguas do canvas (Shift+R)"

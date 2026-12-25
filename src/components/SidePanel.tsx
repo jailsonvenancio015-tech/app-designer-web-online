@@ -7,20 +7,20 @@ interface SidePanelProps {
   defaultWidth: number;
   minWidth?: number;
   maxWidth?: number;
+  headerRight?: React.ReactNode;
   children: React.ReactNode;
 }
 
 /**
- * Floating rounded, collapsible, and edge-resizable side panel that
- * automatically defaults to collapsed on narrow screens (<= 900px) and
- * persists user width/open preferences in localStorage.
+ * Real Figma UI3 floating side panel (full-height inset card at top/bottom 12px)
+ * with edge resize handle, compact collapse toggle, and mobile auto-collapse.
  */
 export const SidePanel: React.FC<SidePanelProps> = ({
   side,
   label,
   defaultWidth,
-  minWidth = 216,
-  maxWidth = 460,
+  minWidth = 224,
+  maxWidth = 440,
   children,
 }) => {
   const openKey = `forma-panel-open:${side}`;
@@ -62,7 +62,6 @@ export const SidePanel: React.FC<SidePanelProps> = ({
     }
   }, [width, widthKey]);
 
-  // Collapse gracefully if viewport shrinks across the mobile breakpoint
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 900px)');
     const onChange = (e: MediaQueryListEvent) => {
@@ -79,7 +78,7 @@ export const SidePanel: React.FC<SidePanelProps> = ({
     const startW = width;
     const onMove = (ev: PointerEvent) => {
       const delta = side === 'left' ? ev.clientX - startX : startX - ev.clientX;
-      const maxAllowed = Math.min(maxWidth, Math.max(minWidth, window.innerWidth - 56));
+      const maxAllowed = Math.min(maxWidth, Math.max(minWidth, window.innerWidth - 48));
       setWidth(Math.max(minWidth, Math.min(maxAllowed, startW + delta)));
     };
     const onUp = () => {
@@ -94,17 +93,17 @@ export const SidePanel: React.FC<SidePanelProps> = ({
     const Icon = side === 'left' ? PanelLeftOpen : PanelRightOpen;
     return (
       <div
-        className={`floating-side-toggle ${side === 'left' ? 'left-3' : 'right-3'}`}
+        className={`figma-side-toggle ${side === 'left' ? 'left-3' : 'right-3'}`}
       >
         <button
           type="button"
           onClick={() => setOpen(true)}
           aria-label={`Abrir ${label.toLowerCase()}`}
           title={`Abrir ${label.toLowerCase()}`}
-          className="floating-pill-btn h-9 px-3.5 text-[11.5px] font-medium text-[var(--text)] flex items-center gap-1.5 whitespace-nowrap"
+          className="figma-floating-btn h-8 px-2.5 text-[11px] font-medium text-[var(--text)] flex items-center gap-1.5 whitespace-nowrap"
         >
           <Icon className="w-3.5 h-3.5 opacity-80" />
-          <span>{label}</span>
+          <span className="hidden sm:inline">{label}</span>
         </button>
       </div>
     );
@@ -115,9 +114,22 @@ export const SidePanel: React.FC<SidePanelProps> = ({
   return (
     <div
       data-side-panel={side}
-      className={`floating-side-panel ${side === 'left' ? 'left-3' : 'right-3'}`}
+      className={`figma-side-panel ${side === 'left' ? 'left-3' : 'right-3'}`}
       style={{ width: `${Math.round(width)}px` }}
     >
+      {/* Subtle floating collapse button on inner corner */}
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        aria-label={`Ocultar ${label.toLowerCase()}`}
+        title={`Ocultar ${label.toLowerCase()}`}
+        className={`absolute top-2 z-40 w-6 h-6 rounded-[6px] flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-[var(--bg-hover)] transition-colors ${
+          side === 'left' ? 'right-2' : 'left-2'
+        }`}
+      >
+        <CloseIcon className="w-3.5 h-3.5" />
+      </button>
+
       <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
         {children}
       </div>
@@ -129,28 +141,11 @@ export const SidePanel: React.FC<SidePanelProps> = ({
         aria-label={`Redimensionar ${label.toLowerCase()}`}
         title="Arraste para redimensionar"
         onPointerDown={startResize}
-        className={`hidden sm:flex absolute top-6 bottom-12 w-2 cursor-ew-resize z-30 items-center justify-center group ${
+        className={`hidden sm:flex absolute top-4 bottom-4 w-2 cursor-ew-resize z-30 items-center justify-center group ${
           side === 'left' ? '-right-1' : '-left-1'
         }`}
       >
         <span className="w-0.5 h-10 rounded-full bg-transparent group-hover:bg-[var(--accent)] transition-colors" />
-      </div>
-
-      {/* Floating Collapse Bar */}
-      <div className="h-9 px-2.5 border-t border-[var(--border-subtle)] bg-[var(--bg-panel-alt)]/90 flex items-center justify-between shrink-0">
-        <span className="text-[10.5px] text-[var(--text-muted)] font-medium truncate">
-          {label}
-        </span>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          aria-label={`Ocultar ${label.toLowerCase()}`}
-          title={`Ocultar ${label.toLowerCase()}`}
-          className="h-6 px-2.5 rounded-full text-[10.5px] font-medium text-[var(--text-sec)] hover:text-[var(--text)] hover:bg-[var(--bg-hover)] flex items-center gap-1 transition-colors"
-        >
-          <CloseIcon className="w-3 h-3" />
-          <span>Ocultar</span>
-        </button>
       </div>
     </div>
   );
