@@ -41,6 +41,9 @@ import {
 } from '../utils/geometry';
 import { loadGoogleFont } from '../utils/fonts';
 import { makeBaseObject } from '../utils/store';
+import { childrenOf, frameLocalInsetClip, paintOrder } from '../utils/frames';
+import { perFrame } from '../utils/perFrame';
+import type { DoubleClickCanvasMode, MiddleButtonMode, WheelMode } from '../types/editor';
 
 export interface VectorEditState {
   nodes: VectorNode[];
@@ -80,6 +83,12 @@ interface CanvasStageProps {
   formatPainterArmed?: boolean;
   onApplyFormatPainter?: (targetId: string) => void;
   onDeleteObjectById?: (id: string) => void;
+  wheelMode?: WheelMode;
+  invertWheel?: boolean;
+  middleButtonMode?: MiddleButtonMode;
+  doubleClickCanvas?: DoubleClickCanvasMode;
+  onMiddleDoubleClick?: () => void;
+  onDoubleClickCanvas?: (wx: number, wy: number) => void;
 }
 
 function getGlassEffect(obj: CanvasObject | undefined): EffectItem | undefined {
@@ -514,11 +523,20 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   formatPainterArmed = false,
   onApplyFormatPainter,
   onDeleteObjectById,
+  wheelMode = 'pan',
+  invertWheel = false,
+  middleButtonMode = 'pan',
+  doubleClickCanvas = 'text',
+  onMiddleDoubleClick,
+  onDoubleClickCanvas,
 }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<HTMLDivElement>(null);
   const inlineTextRef = useRef<HTMLDivElement>(null);
   const savedRangeRef = useRef<Range | null>(null);
   const spaceDownRef = useRef(false);
+  const lastMiddleClickRef = useRef(0);
+  const lastGuideSigRef = useRef('');
 
   const [isDragging, setIsDragging] = useState(false);
   const [smartGuides, setSmartGuides] = useState<GuideLine[]>([]);
@@ -648,15 +666,20 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     };
   };
 
-  // Smooth Ctrl+Wheel zoom toward pointer & pan on wheel
+  // Smooth wheel zoom / pan respecting user mouse preferences
   useEffect(() => {
     const vp = viewportRef.current;
     if (!vp) return;
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const rect = vp.getBoundingClientRect();
-      if (e.ctrlKey || e.metaKey) {
-        const factor = Math.exp(-clamp(e.deltaY, -60, 60) * 0.005);
+      const dir = invertWheel ? -1 : 1;
+      const dy = e.deltaY * dir;
+      const dx = e.deltaX * dir;
+      const shouldZoom =
+        e.ctrlKey || e.metaKey || e.altKey || (wheelMode === 'zoom' && !e.shiftKey);
+      if (shouldZoom) {
+        const factor = Math.exp(-clamp(dy, -60, 60) * 0.0045);
         const nextZoom = clamp(zoom * factor, 0.1, 8);
         const mx = e.clientX - rect.left;
         const my = e.clientY - rect.top;
@@ -664,12 +687,12 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         const nextPanY = my - ((my - panY) * nextZoom) / zoom;
         onSetView(nextZoom, nextPanX, nextPanY);
       } else {
-        onSetView(zoom, panX - (e.shiftKey ? e.deltaY : e.deltaX), panY - (e.shiftKey ? 0 : e.deltaY));
+        onSetView(zoom, panX - (e.shiftKey ? dy : dx), panY - (e.shiftKey ? 0 : dy));
       }
     };
     vp.addEventListener('wheel', onWheel, { passive: false });
     return () => vp.removeEventListener('wheel', onWheel);
-  }, [zoom, panX, panY, onSetView]);
+  }, [zoom, panX, panY, onSetView, wheelMode, invertWheel]);
 
   const execFormat = (cmd: string, value?: string) => {
     const el = inlineTextRef.current;
@@ -808,60 +831,127 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     if (obj.locked || obj.pin) return;
 
     const startWorld = screenToWorld(e.clientX, e.clientY);
+    // Figma-style parenting: moving a frame also drags all its child layers
+    const expanded = new Set(nextSel);
+    const queue = objects.filter((o) => nextSel.includes(o.id) && o.type === 'frame');
+    while (queue.length) {
+      const f = queue.shift()!;
+      for (const kid of childrenOf(f, objects)) {
+        if (!expanded.has(kid.id)) {
+          expanded.add(kid.id);
+          if (kid.type === 'frame') queue.push(kid);
+        }
+      }
+    }
     const movingItems = objects
-      .filter((o) => nextSel.includes(o.id) && !o.locked && !o.pin)
+      .filter((o) => expanded.has(o.id) && !o.locked && !o.pin)
       .map((o) => ({ id: o.id, x: o.x, y: o.y, w: o.w, h: o.h }));
     let moved = false;
 
-    const others = objects.filter((o) => !nextSel.includes(o.id) && o.visible);
+    const others = objects.filter((o) => !expanded.has(o.id) && o.visible);
     const extraV = guides.filter((g) => g.orientation === 'v').map((g) => g.position);
     const extraH = guides.filter((g) => g.orientation === 'h').map((g) => g.position);
 
-    const onMove = (ev: PointerEvent) => {
+    // Cache DOM elements for zero-rerender 120fps GPU-composited dragging
+    const vpEl = viewportRef.current;
+    const objEls = movingItems.map((m) => ({
+      id: m.id,
+      x: m.x,
+      y: m.y,
+      el: vpEl?.querySelector<HTMLElement>(`[data-obj-id="${m.id}"]`) || null,
+    }));
+    const selEls = nextSel
+      .map((id) => ({
+        id,
+        el: vpEl?.querySelector<HTMLElement>(`[data-sel-overlay="${id}"]`) || null,
+        orig: movingItems.find((m) => m.id === id),
+      }))
+      .filter((s) => s.el && s.orig);
+
+    let lastDx = 0;
+    let lastDy = 0;
+    lastGuideSigRef.current = '';
+
+    const onMove = perFrame((ev: PointerEvent) => {
       const cur = screenToWorld(ev.clientX, ev.clientY);
       let dx = cur.x - startWorld.x;
       let dy = cur.y - startWorld.y;
       if (!moved && Math.hypot(dx, dy) > 2) {
         moved = true;
-        setIsDragging(true);
+        if (!highQualityGlassWhileDragging) setIsDragging(true);
+        objEls.forEach((item) => {
+          if (item.el) item.el.style.willChange = 'left, top';
+        });
       }
       if (!moved) return;
 
-      if (snapEnabled && movingItems.length === 1) {
-        const m = movingItems[0];
-        const snap = computeSmartSnap(
-          { x: m.x + dx, y: m.y + dy, w: m.w, h: m.h },
-          others,
-          snapThreshold / zoom,
-          extraV,
-          extraH
-        );
-        dx = snap.x - m.x;
-        dy = snap.y - m.y;
-        setSmartGuides(snap.guides);
-      } else {
+      if (snapEnabled && nextSel.length === 1) {
+        const m = movingItems.find((item) => item.id === nextSel[0]) || movingItems[0];
+        if (m) {
+          const snap = computeSmartSnap(
+            { x: m.x + dx, y: m.y + dy, w: m.w, h: m.h },
+            others,
+            snapThreshold / zoom,
+            extraV,
+            extraH
+          );
+          dx = snap.x - m.x;
+          dy = snap.y - m.y;
+          const sig = snap.guides.map((g) => `${g.orientation}:${Math.round(g.pos)}`).join('|');
+          if (sig !== lastGuideSigRef.current) {
+            lastGuideSigRef.current = sig;
+            setSmartGuides(snap.guides);
+          }
+        }
+      } else if (lastGuideSigRef.current !== '') {
+        lastGuideSigRef.current = '';
         setSmartGuides([]);
       }
 
-      onUpdateObjects(
-        movingItems.map((m) => m.id),
-        (o) => {
-          const orig = movingItems.find((m) => m.id === o.id);
-          if (orig) {
-            o.x = Math.round(orig.x + dx);
-            o.y = Math.round(orig.y + dy);
-          }
-        },
-        false
-      );
-    };
+      lastDx = Math.round(dx);
+      lastDy = Math.round(dy);
+
+      // Update positions directly on DOM nodes — zero React tree diff while moving!
+      for (const item of objEls) {
+        if (item.el) {
+          item.el.style.left = `${item.x + lastDx}px`;
+          item.el.style.top = `${item.y + lastDy}px`;
+        }
+      }
+      for (const sel of selEls) {
+        if (sel.el && sel.orig) {
+          sel.el.style.left = `${sel.orig.x + lastDx}px`;
+          sel.el.style.top = `${sel.orig.y + lastDy}px`;
+        }
+      }
+    });
 
     const onUp = () => {
+      onMove.flush();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      objEls.forEach((item) => {
+        if (item.el) item.el.style.willChange = '';
+      });
       setIsDragging(false);
+      lastGuideSigRef.current = '';
       setSmartGuides([]);
-      if (moved) onCommitHistory();
+      if (moved && (lastDx !== 0 || lastDy !== 0)) {
+        const finalDx = lastDx;
+        const finalDy = lastDy;
+        const ids = movingItems.map((m) => m.id);
+        onUpdateObjects(
+          ids,
+          (o) => {
+            const orig = movingItems.find((m) => m.id === o.id);
+            if (orig) {
+              o.x = Math.round(orig.x + finalDx);
+              o.y = Math.round(orig.y + finalDy);
+            }
+          },
+          true
+        );
+      }
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -879,7 +969,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     const extraH = guides.filter((g) => g.orientation === 'h').map((g) => g.position);
     setIsDragging(true);
 
-    const onMove = (ev: PointerEvent) => {
+    const onMove = perFrame((ev: PointerEvent) => {
       const cur = screenToWorld(ev.clientX, ev.clientY);
       const mult = ev.altKey ? 2 : 1;
       let w = orig.w + (pos.includes('e') ? cur.x - start.x : pos.includes('w') ? start.x - cur.x : 0) * mult;
@@ -935,9 +1025,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         },
         false
       );
-    };
+    });
 
     const onUp = () => {
+      onMove.flush();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       setIsDragging(false);
@@ -951,23 +1042,39 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
-  // Rotation handle
+  // Rotation handle (zero-rerender GPU rotation, commits once on pointerup)
   const startRotate = (e: React.PointerEvent, obj: CanvasObject) => {
     e.stopPropagation();
     e.preventDefault();
     const cx = obj.x + obj.w / 2;
     const cy = obj.y + obj.h / 2;
+    const vpEl = viewportRef.current;
+    const objEl = vpEl?.querySelector<HTMLElement>(`[data-obj-id="${obj.id}"]`) || null;
+    const selEl = vpEl?.querySelector<HTMLElement>(`[data-sel-overlay="${obj.id}"]`) || null;
+    const skewX = (obj.skewX || 0) + (obj.adj?.skew || 0);
+    const skewY = obj.skewY || 0;
+    const has3D = Boolean(obj.rotateX || obj.rotateY);
+    const persp = has3D ? `perspective(${obj.perspective || 900}px) ` : '';
+    const rot3d = `${obj.rotateX ? ` rotateX(${obj.rotateX}deg)` : ''}${obj.rotateY ? ` rotateY(${obj.rotateY}deg)` : ''}`;
+    const tail = `${rot3d}${obj.flipX || obj.flipY ? ` scale(${obj.flipX ? -1 : 1}, ${obj.flipY ? -1 : 1})` : ''}${skewX ? ` skewX(${skewX}deg)` : ''}${skewY ? ` skewY(${skewY}deg)` : ''}`;
+    let lastDeg = obj.rotation || 0;
 
-    const onMove = (ev: PointerEvent) => {
+    const onMove = perFrame((ev: PointerEvent) => {
       const cur = screenToWorld(ev.clientX, ev.clientY);
       let deg = Math.round((Math.atan2(cur.y - cy, cur.x - cx) * 180) / Math.PI + 90);
       if (ev.shiftKey) deg = Math.round(deg / 15) * 15;
-      onUpdateObjects([obj.id], (o) => { o.rotation = deg; }, false);
-    };
+      lastDeg = deg;
+      if (objEl) objEl.style.transform = `${persp}rotate(${deg}deg)${tail}`;
+      if (selEl) selEl.style.transform = `rotate(${deg}deg)`;
+    });
     const onUp = () => {
+      onMove.flush();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      onCommitHistory();
+      if (lastDeg !== (obj.rotation || 0)) {
+        const finalDeg = lastDeg;
+        onUpdateObjects([obj.id], (o) => { o.rotation = finalDeg; }, true);
+      }
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -1047,15 +1154,48 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
   // Canvas viewport pointerdown (pan, marquee, shape draw, text click/drag, pen, pencil)
   const handleViewportPointerDown = (e: React.PointerEvent) => {
-    // Pan
+    // Middle-button click / double-click custom behaviors
+    if (e.button === 1) {
+      e.preventDefault();
+      const now = Date.now();
+      if (now - lastMiddleClickRef.current < 320 && onMiddleDoubleClick) {
+        lastMiddleClickRef.current = 0;
+        onMiddleDoubleClick();
+        return;
+      }
+      lastMiddleClickRef.current = now;
+      if (middleButtonMode === 'fit' && onMiddleDoubleClick) {
+        onMiddleDoubleClick();
+        return;
+      }
+      if (middleButtonMode === 'reset') {
+        onSetView(1, 290, 108);
+        return;
+      }
+    }
+
+    // Pan with Middle Mouse, Space, or Hand Tool (GPU-composited 120fps)
     if (e.button === 1 || spaceDownRef.current || activeTool === 'hand') {
       e.preventDefault();
       const sx = e.clientX - panX;
       const sy = e.clientY - panY;
-      const mv = (ev: PointerEvent) => onSetView(zoom, ev.clientX - sx, ev.clientY - sy);
+      let nextPanX = panX;
+      let nextPanY = panY;
+      const worldEl = worldRef.current;
+      if (worldEl) worldEl.style.willChange = 'transform';
+      const mv = perFrame((ev: PointerEvent) => {
+        nextPanX = ev.clientX - sx;
+        nextPanY = ev.clientY - sy;
+        if (worldEl) {
+          worldEl.style.transform = `translate3d(${nextPanX}px, ${nextPanY}px, 0) scale(${zoom})`;
+        }
+      });
       const up = () => {
+        mv.flush();
+        if (worldEl) worldEl.style.willChange = '';
         window.removeEventListener('pointermove', mv);
         window.removeEventListener('pointerup', up);
+        onSetView(zoom, nextPanX, nextPanY);
       };
       window.addEventListener('pointermove', mv);
       window.addEventListener('pointerup', up);
@@ -1553,6 +1693,18 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         const target = (e.target as HTMLElement).closest('[data-obj-id]') as HTMLElement | null;
         onOpenContextMenu(e.clientX, e.clientY, target?.dataset.objId || null);
       }}
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement).closest('[data-obj-id], input, textarea, [contenteditable="true"]')) return;
+        if (doubleClickCanvas === 'none') return;
+        if (doubleClickCanvas === 'fit' && onMiddleDoubleClick) {
+          onMiddleDoubleClick();
+          return;
+        }
+        if (doubleClickCanvas === 'text' && onDoubleClickCanvas) {
+          const pt = screenToWorld(e.clientX, e.clientY);
+          onDoubleClickCanvas(Math.round(pt.x), Math.round(pt.y));
+        }
+      }}
       className={`flex-1 relative overflow-hidden ${gridClass} ${cursorClass} no-select`}
       style={{ backgroundColor: 'var(--canvas-bg)' }}
     >
@@ -1561,11 +1713,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         <defs dangerouslySetInnerHTML={{ __html: globalSvgFilters }} />
       </svg>
 
-      {/* Rulers */}
+      {/* Rulers positioned cleanly below floating top header */}
       {showRulers && (
         <>
           <div
-            className="absolute top-0 left-5 right-0 h-5 z-30 border-b border-[var(--border)] overflow-hidden pointer-events-none"
+            className="canvas-ruler-h absolute top-[60px] left-5 right-0 h-5 z-30 border-t border-b border-[var(--border)] overflow-hidden pointer-events-none"
             style={{ backgroundColor: 'var(--ruler-bg)' }}
           >
             {rulerTicksH.map((t) => {
@@ -1585,11 +1737,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             })}
           </div>
           <div
-            className="absolute top-5 left-0 bottom-0 w-5 z-30 border-r border-[var(--border)] overflow-hidden pointer-events-none"
+            className="canvas-ruler-v absolute top-[80px] left-0 bottom-0 w-5 z-30 border-r border-[var(--border)] overflow-hidden pointer-events-none"
             style={{ backgroundColor: 'var(--ruler-bg)' }}
           >
             {rulerTicksV.map((t) => {
-              const sy = t * zoom + panY - 20;
+              const sy = t * zoom + panY - 80;
               return (
                 <div
                   key={t}
@@ -1607,7 +1759,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             })}
           </div>
           <div
-            className="absolute top-0 left-0 w-5 h-5 z-30 border-r border-b border-[var(--border)] pointer-events-none"
+            className="canvas-ruler-corner absolute top-[60px] left-0 w-5 h-5 z-30 border-t border-r border-b border-[var(--border)] pointer-events-none"
             style={{ backgroundColor: 'var(--ruler-bg)' }}
           />
         </>
@@ -1615,12 +1767,15 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
       {/* World Container */}
       <div
+        ref={worldRef}
         className="absolute inset-0 origin-top-left"
-        style={{ transform: `translate(${panX}px, ${panY}px) scale(${zoom})` }}
+        style={{ transform: `translate3d(${panX}px, ${panY}px, 0) scale(${zoom})` }}
       >
-        {/* Canvas Objects */}
-        {objects.map((obj) => {
+        {/* Canvas Objects in Figma paint order — NO clip-path wrapper divs so backdrop-filter liquid glass always refracts siblings cleanly! */}
+        {paintOrder(objects).map((obj) => {
           if (!obj.visible) return null;
+          const localInsetClip = frameLocalInsetClip(obj, objects);
+          const wrapClip = (node: React.ReactElement<{ style?: React.CSSProperties }>) => node;
           const v = buildObjectVisuals(obj, isDragging, highQualityGlassWhileDragging);
           const clip = buildObjectClip(obj);
           const isEditingThis = editingTextId === obj.id;
@@ -1647,21 +1802,20 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             transform,
             borderRadius,
             filter: v.filters.length ? v.filters.join(' ') : undefined,
+            clipPath: localInsetClip,
             outline: obj.outline?.enabled
               ? `${obj.outline.width}px ${obj.outline.style} ${obj.outline.color}`
               : undefined,
             outlineOffset: obj.outline?.enabled ? `${obj.outline.offset}px` : undefined,
             cursor: obj.cssCursor || undefined,
             visibility: isEditingThis ? 'hidden' : 'visible',
-            willChange: isDragging && selectedIds.includes(obj.id) ? 'transform, left, top' : undefined,
-            contain: obj.type === 'frame' ? 'layout style' : undefined,
           };
 
           if (obj.type === 'text') {
             const t = obj.ts || {};
             if (t.font) loadGoogleFont(t.font);
             const hasRich = obj.html && obj.htmlText === obj.text;
-            return (
+            return wrapClip(
               <div
                 key={obj.id}
                 data-obj-id={obj.id}
@@ -1737,7 +1891,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           }
 
           if (obj.type === 'line' || obj.type === 'arrow') {
-            return (
+            return wrapClip(
               <div
                 key={obj.id}
                 data-obj-id={obj.id}
@@ -1771,7 +1925,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
           if (obj.type === 'path' && obj.points?.length) {
             const d = obj.points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x - obj.x} ${p.y - obj.y}`).join(' ');
-            return (
+            return wrapClip(
               <div
                 key={obj.id}
                 data-obj-id={obj.id}
@@ -1795,7 +1949,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
           if (obj.type === 'vector' && obj.nodes?.length) {
             const d = buildVectorSvgPath(obj.nodes, !!obj.closed, ([px, py]) => [px * obj.w, py * obj.h]);
-            return (
+            return wrapClip(
               <div
                 key={obj.id}
                 data-obj-id={obj.id}
@@ -1824,7 +1978,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           }
 
           if (obj.type === 'comment') {
-            return (
+            return wrapClip(
               <div
                 key={obj.id}
                 data-obj-id={obj.id}
@@ -1849,7 +2003,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           }
 
           if (obj.type === 'slice') {
-            return (
+            return wrapClip(
               <div
                 key={obj.id}
                 data-obj-id={obj.id}
@@ -1868,7 +2022,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           }
 
           const crop = obj.crop || { x: 0, y: 0, w: 1, h: 1 };
-          return (
+          return wrapClip(
             <div
               key={obj.id}
               data-obj-id={obj.id}
@@ -1885,7 +2039,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 boxShadow: v.shadows.length ? v.shadows.join(', ') : undefined,
                 backdropFilter: v.backdrops.length ? v.backdrops.join(' ') : undefined,
                 WebkitBackdropFilter: v.backdrops.length ? v.backdrops.join(' ') : undefined,
-                clipPath: clip ? `polygon(${clip})` : undefined,
+                clipPath: clip ? `polygon(${clip})` : localInsetClip,
                 maskImage: obj.shape || undefined,
                 WebkitMaskImage: obj.shape || undefined,
                 maskSize: obj.shape ? '100% 100%' : undefined,
@@ -2244,6 +2398,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           return (
             <div
               key={`sel-${obj.id}`}
+              data-sel-overlay={obj.id}
               className="pointer-events-none"
               style={{
                 position: 'absolute',
@@ -2473,7 +2628,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       {editingObj && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="ui3-dock absolute top-7 left-1/2 -translate-x-1/2 px-2 py-1 flex items-center gap-0.5 z-50"
+          className="ui3-dock canvas-top-hud absolute top-[66px] left-1/2 -translate-x-1/2 px-2 py-1 flex items-center gap-0.5 z-50"
           role="toolbar"
           aria-label="Formatação de texto"
         >
@@ -2679,7 +2834,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           onPointerDown={(e) => e.stopPropagation()}
           role="toolbar"
           aria-label="Configurações do pincel"
-          className="ui3-dock absolute top-7 left-1/2 -translate-x-1/2 px-3 py-1.5 flex items-center gap-2.5 z-50 whitespace-nowrap"
+          className="ui3-dock canvas-top-hud absolute top-[66px] left-1/2 -translate-x-1/2 px-3 py-1.5 flex items-center gap-2.5 z-50 whitespace-nowrap"
         >
           <span className="text-[10.5px] font-semibold text-[var(--text-sec)]">Pincel</span>
           <input
@@ -2735,7 +2890,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           onPointerDown={(e) => e.stopPropagation()}
           role="toolbar"
           aria-label="Controles da régua"
-          className="ui3-dock absolute top-7 left-1/2 -translate-x-1/2 px-3 py-1.5 flex items-center gap-2 z-50 whitespace-nowrap"
+          className="ui3-dock canvas-top-hud absolute top-[66px] left-1/2 -translate-x-1/2 px-3 py-1.5 flex items-center gap-2 z-50 whitespace-nowrap"
         >
           <span className="text-[11px] font-medium text-[var(--text-sec)]">
             {measureLine
@@ -2746,7 +2901,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
             <button
               type="button"
               onClick={() => setMeasureLine(null)}
-              className="px-2 py-0.5 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] font-medium"
+              className="px-2 py-0.5 rounded-full bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] font-medium"
             >
               Limpar
             </button>
@@ -2757,47 +2912,12 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       {/* Format Painter Armed Hint */}
       {formatPainterArmed && (
         <div
-          className="absolute top-7 left-1/2 -translate-x-1/2 px-3 py-1.5 rounded-lg bg-amber-500 text-neutral-950 text-[11px] font-semibold shadow-lg pointer-events-none z-50 whitespace-nowrap"
+          className="canvas-top-hud absolute top-[66px] left-1/2 -translate-x-1/2 px-3.5 py-1.5 rounded-full bg-amber-500 text-neutral-950 text-[11px] font-semibold shadow-lg pointer-events-none z-50 whitespace-nowrap"
         >
           Pincel de estilo ativo — clique em uma camada para aplicar (Esc cancela)
         </div>
       )}
 
-      {/* Minimal Canvas Zoom HUD */}
-      <div
-        onPointerDown={(e) => e.stopPropagation()}
-        role="group"
-        aria-label="Controles de zoom do canvas"
-        className="ui3-dock absolute top-7 right-3 px-1 py-0.5 flex items-center gap-0.5 z-40"
-      >
-        <button
-          type="button"
-          aria-label="Diminuir zoom"
-          title="Diminuir zoom"
-          onClick={() => onSetView(clamp(zoom / 1.2, 0.15, 5), panX, panY)}
-          className="w-6 h-6 rounded hover:bg-[var(--bg-hover)] text-[var(--text-sec)] hover:text-[var(--text)] text-[13px] font-medium flex items-center justify-center"
-        >
-          −
-        </button>
-        <button
-          type="button"
-          aria-label="Redefinir zoom para 100%"
-          title="Voltar para 100%"
-          onClick={() => onSetView(1, 48, 28)}
-          className="px-1.5 h-6 rounded hover:bg-[var(--bg-hover)] text-[10.5px] font-mono-num text-[var(--text)] min-w-[42px] text-center"
-        >
-          {Math.round(zoom * 100)}%
-        </button>
-        <button
-          type="button"
-          aria-label="Aumentar zoom"
-          title="Aumentar zoom"
-          onClick={() => onSetView(clamp(zoom * 1.2, 0.15, 5), panX, panY)}
-          className="w-6 h-6 rounded hover:bg-[var(--bg-hover)] text-[var(--text-sec)] hover:text-[var(--text)] text-[13px] font-medium flex items-center justify-center"
-        >
-          +
-        </button>
-      </div>
 
       {/* Alt Distance Tooltip */}
       {distanceTip && (

@@ -60,12 +60,19 @@ export const DEFAULT_PREFS: PlatformPrefs = {
   snapThreshold: 6,
   autoSave: true,
   showSmartDistances: true,
-  highQualityGlassWhileDragging: false,
+  highQualityGlassWhileDragging: true,
   defaultFont: 'Plus Jakarta Sans, sans-serif',
   homeDisplayName: 'Forma Studio',
   homeViewMode: 'grid',
   homeSortBy: 'updated',
   homeShowTemplates: true,
+  wheelMode: 'pan',
+  invertWheel: false,
+  middleButtonMode: 'pan',
+  mouseSideButtons: 'undo-redo',
+  doubleClickCanvas: 'text',
+  keyboardGlobalShortcuts: true,
+  reducedMotion: false,
 };
 
 export function createDefaultEffect(type: EffectType): EffectItem {

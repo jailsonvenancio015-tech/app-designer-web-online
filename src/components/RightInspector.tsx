@@ -285,14 +285,16 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   };
 
   return (
-    <aside className="w-[288px] bg-[var(--bg-panel)] border-l border-[var(--border)] flex flex-col shrink-0 z-20 relative">
+    <aside className="flex-1 min-h-0 bg-transparent flex flex-col relative">
       {/* Header Tabs + Zoom */}
-      <div className="h-9 px-3 border-b border-[var(--border)] flex items-center justify-between shrink-0 no-select">
-        <div className="flex items-center gap-3 h-full">
+      <div className="h-10 px-3 border-b border-[var(--border-subtle)] flex items-center justify-between shrink-0 no-select">
+        <div role="tablist" className="flex items-center gap-3 h-full">
           {(['design', 'prototype', 'inspect'] as RightTab[]).map((t) => (
             <button
               key={t}
               type="button"
+              role="tab"
+              aria-selected={tab === t}
               onClick={() => onChangeTab(t)}
               className={`h-full text-[11px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
                 tab === t

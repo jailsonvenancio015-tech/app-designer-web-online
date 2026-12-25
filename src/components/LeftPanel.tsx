@@ -60,6 +60,7 @@ interface LeftPanelProps {
   onChangeTab?: (tab: LeftTab) => void;
   onInsertIcon?: (payload: InsertIconPayload) => void;
   defaultAccent?: string;
+  tools?: React.ReactNode;
 }
 
 function LayerIcon({ obj }: { obj: CanvasObject }) {
@@ -103,6 +104,7 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   onChangeTab,
   onInsertIcon,
   defaultAccent,
+  tools,
 }) => {
   const [internalTab, setInternalTab] = useState<LeftTab>('file');
   const tab = activeTab ?? internalTab;
@@ -334,22 +336,26 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
   }, [objects, query]);
 
   return (
-    <aside className="w-60 bg-[var(--bg-panel)] border-r border-[var(--border)] flex flex-col shrink-0 z-20 no-select">
+    <aside className="flex-1 min-h-0 bg-transparent flex flex-col no-select">
       {/* Tabs */}
-      <div className="h-9 px-2.5 border-b border-[var(--border)] flex items-center justify-between gap-2 shrink-0">
+      <div role="tablist" className="h-10 px-2 border-b border-[var(--border-subtle)] flex items-center justify-between gap-0.5 shrink-0 overflow-x-auto no-scrollbar">
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'file'}
           onClick={() => setTab('file')}
-          className={`h-full text-[11px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
+          className={`h-full px-1 text-[10.5px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
             tab === 'file' ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
           }`}
         >
-          Arquivo
+          Camadas
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'assets'}
           onClick={() => setTab('assets')}
-          className={`h-full text-[11px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
+          className={`h-full px-1 text-[10.5px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
             tab === 'assets' ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
           }`}
         >
@@ -357,8 +363,10 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'icons'}
           onClick={() => setTab('icons')}
-          className={`h-full text-[11px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
+          className={`h-full px-1 text-[10.5px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
             tab === 'icons' ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
           }`}
         >
@@ -366,13 +374,28 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={tab === 'palettes'}
           onClick={() => setTab('palettes')}
-          className={`h-full text-[11px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
+          className={`h-full px-1 text-[10.5px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
             tab === 'palettes' ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
           }`}
         >
           Estilos
         </button>
+        {tools && (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'tools'}
+            onClick={() => setTab('tools')}
+            className={`h-full px-1 text-[10.5px] font-semibold border-b-2 transition-colors whitespace-nowrap ${
+              tab === 'tools' ? 'text-[var(--text)] border-[var(--accent)]' : 'text-[var(--text-muted)] border-transparent hover:text-[var(--text)]'
+            }`}
+          >
+            Ferram.
+          </button>
+        )}
       </div>
 
       {tab === 'file' ? (
@@ -539,6 +562,8 @@ export const LeftPanel: React.FC<LeftPanelProps> = ({
           defaultColor={defaultAccent || '#0D99FF'}
           onInsertIcon={(payload) => onInsertIcon?.(payload)}
         />
+      ) : tab === 'tools' && tools ? (
+        <>{tools}</>
       ) : (
         <div className="flex-1 overflow-y-auto p-3 space-y-4">
           {/* Style Presets */}

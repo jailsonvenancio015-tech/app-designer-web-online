@@ -74,9 +74,9 @@ export const ToolbarDock: React.FC<ToolbarDockProps> = ({
   }, []);
 
   const btnClass = (active: boolean) =>
-    `w-7 h-7 rounded-md flex items-center justify-center transition-colors shrink-0 ${
+    `w-7 h-7 max-md:w-8 max-md:h-8 rounded-full flex items-center justify-center transition-all shrink-0 active:scale-95 ${
       active
-        ? 'text-white'
+        ? 'text-white shadow-sm'
         : 'text-[var(--text-sec)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'
     }`;
 
@@ -87,7 +87,7 @@ export const ToolbarDock: React.FC<ToolbarDockProps> = ({
       ref={dockRef}
       role="toolbar"
       aria-label="Barra de ferramentas"
-      className="ui3-dock absolute bottom-4 left-1/2 -translate-x-1/2 px-1.5 py-1 flex items-center gap-0.5 z-40"
+      className="ui3-dock bottom-dock no-scrollbar absolute bottom-3 left-1/2 -translate-x-1/2 px-1.5 py-1 flex items-center gap-px z-50"
     >
       {/* Move & Scale */}
       <button
@@ -219,7 +219,7 @@ export const ToolbarDock: React.FC<ToolbarDockProps> = ({
           aria-label="Mais formas geométricas"
           title="Mais formas geométricas"
           aria-expanded={openMenu === 'shapes'}
-          className={`w-6 h-8 rounded-md flex items-center justify-center text-[var(--text-sec)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)] ${
+          className={`w-5 h-7 max-md:w-6 max-md:h-8 rounded-full flex items-center justify-center text-[var(--text-sec)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)] ${
             openMenu === 'shapes' ? 'bg-[var(--bg-hover)] text-[var(--text)]' : ''
           }`}
         >
@@ -227,7 +227,7 @@ export const ToolbarDock: React.FC<ToolbarDockProps> = ({
         </button>
 
         {openMenu === 'shapes' && (
-          <div className="studio-popover absolute bottom-11 left-1/2 -translate-x-1/2 w-[460px] p-3 z-50">
+          <div className="studio-popover fixed bottom-[76px] left-1/2 -translate-x-1/2 w-[min(460px,calc(100vw-24px))] p-3 z-[80]">
             <div className="flex items-center justify-between px-1 mb-2">
               <span className="text-[11px] font-semibold text-[var(--text-sec)]">Formas geométricas</span>
               <span className="text-[10px] text-[var(--text-muted)] font-mono-num">{Object.keys(SHAPE_PRESETS).length} formas</span>
@@ -290,7 +290,7 @@ export const ToolbarDock: React.FC<ToolbarDockProps> = ({
         </button>
 
         {openMenu === 'uikit' && (
-          <div className="studio-popover absolute bottom-11 left-1/2 -translate-x-1/2 w-[320px] p-2.5 z-50">
+          <div className="studio-popover fixed bottom-[76px] left-1/2 -translate-x-1/2 w-[min(320px,calc(100vw-24px))] p-2.5 z-[80]">
             <div className="flex items-center justify-between px-1 mb-2">
               <span className="text-[11px] font-semibold text-[var(--text-sec)]">Kit UI Rápido</span>
               <span className="text-[10px] text-[var(--text-muted)] font-mono-num">{UI_KIT_PRESETS.length} componentes</span>
@@ -395,9 +395,9 @@ export const ToolbarDock: React.FC<ToolbarDockProps> = ({
         onClick={onToggleFormatPainter}
         aria-label="Pincel de estilo"
         title={formatPainterArmed ? 'Clique em outra camada para colar o estilo (Esc cancela)' : 'Copiar estilo e aplicar em outra camada'}
-        className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors shrink-0 ${
+        className={`w-7 h-7 max-md:w-8 max-md:h-8 rounded-full flex items-center justify-center transition-all shrink-0 active:scale-95 ${
           formatPainterArmed
-            ? 'bg-amber-500 text-neutral-950'
+            ? 'bg-amber-500 text-neutral-950 shadow-sm'
             : 'text-[var(--text-sec)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'
         }`}
       >
@@ -451,8 +451,8 @@ export const ToolbarDock: React.FC<ToolbarDockProps> = ({
         onClick={onToggleDevMode}
         aria-label="Modo Dev / Inspecionar (Shift+D)"
         title="Modo Dev / Inspecionar (Shift+D)"
-        className={`w-7 h-7 rounded-md flex items-center justify-center transition-colors shrink-0 ${
-          devMode ? 'bg-emerald-600 text-white' : 'text-[var(--text-sec)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'
+        className={`w-7 h-7 max-md:w-8 max-md:h-8 rounded-full flex items-center justify-center transition-all shrink-0 active:scale-95 ${
+          devMode ? 'bg-emerald-600 text-white shadow-sm' : 'text-[var(--text-sec)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'
         }`}
       >
         <Code2 className="w-4 h-4" />

@@ -9,6 +9,7 @@ import {
   hsvToHex,
   normalizeHex,
 } from '../utils/geometry';
+import { useFloating } from '../utils/useFloating';
 
 interface ColorPickerPopoverProps {
   title: string;
@@ -45,6 +46,7 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 }) => {
   const [stopIdx, setStopIdx] = useState(0);
   const svRef = useRef<HTMLDivElement>(null);
+  const floatRef = useFloating('color-picker', onClose);
 
   const isGradient = allowGradient && fill && (fill.type ?? (fill.gradient ? 'linear' : 'solid')) !== 'solid';
   const stops = useMemo(
@@ -128,18 +130,22 @@ export const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
 
   return (
     <div
-      className="studio-popover fixed right-[296px] top-14 w-64 p-3 z-[900] space-y-3"
+      ref={floatRef}
+      className="studio-popover fixed right-[304px] top-16 w-64 p-3 z-[900] space-y-3"
       role="dialog"
       aria-label={title}
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <div className="flex items-center justify-between">
+      <div
+        data-float-handle
+        className="flex items-center justify-between cursor-move select-none pb-1 border-b border-[var(--border-subtle)]"
+      >
         <span className="text-[12px] font-semibold">{title}</span>
         <button
           type="button"
           aria-label="Fechar seletor de cor"
           onClick={onClose}
-          className="w-6 h-6 rounded hover:bg-[var(--bg-input)] flex items-center justify-center text-[var(--text-sec)]"
+          className="w-6 h-6 rounded-full hover:bg-[var(--bg-input)] flex items-center justify-center text-[var(--text-sec)]"
         >
           <X className="w-3.5 h-3.5" />
         </button>

@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   LayoutTemplate,
   List,
+  Menu,
   Pencil,
   Pin,
   PinOff,
@@ -19,6 +20,7 @@ import {
   Star,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import type { HomeFilter, ProjectItem } from '../types/editor';
 import { buildFillBackground, getBounds } from '../utils/geometry';
@@ -193,6 +195,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [editingBrand, setEditingBrand] = useState(false);
   const [brandDraft, setBrandDraft] = useState(displayName);
   const [configOpen, setConfigOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const configWrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -262,9 +265,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
     filter !== 'trash' && filter !== 'templates' && !query.trim() && pinnedProjects.length > 0;
 
   return (
-    <div className="h-screen w-screen flex bg-[var(--bg-app)] text-[var(--text)] overflow-hidden">
-      {/* Minimal Sidebar */}
-      <aside className="w-56 bg-[var(--bg-panel)] border-r border-[var(--border)] flex flex-col shrink-0">
+    <div className="h-[100dvh] w-screen flex bg-[var(--bg-app)] text-[var(--text)] overflow-hidden relative">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/40 backdrop-blur-[2px] md:hidden"
+          onClick={() => setMobileNavOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Minimal Floating Sidebar (drawer on mobile) */}
+      <aside
+        className={`fixed inset-y-3 left-3 z-40 w-[236px] rounded-[18px] border border-[var(--border)] flex flex-col shrink-0 transition-transform duration-200 ease-out md:static md:inset-auto md:m-3 md:mr-0 md:w-56 md:translate-x-0 ${
+          mobileNavOpen ? 'translate-x-0' : '-translate-x-[calc(100%+24px)]'
+        }`}
+        style={{ background: 'var(--float)', boxShadow: 'var(--sh-panel)', backdropFilter: 'blur(20px)' }}
+      >
         <div className="px-4 py-4 flex items-center gap-2.5 group">
           <div
             className="w-7 h-7 rounded-lg flex items-center justify-center font-bold text-white text-[11px] shrink-0"
@@ -316,6 +333,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
               {activeCount} {activeCount === 1 ? 'arquivo' : 'arquivos'} · {pinnedProjects.length}/{MAX_PINNED_PROJECTS} fixados
             </div>
           </div>
+          <button
+            type="button"
+            aria-label="Fechar menu"
+            onClick={() => setMobileNavOpen(false)}
+            className="md:hidden w-7 h-7 rounded-full flex items-center justify-center text-[var(--text-sec)] hover:bg-[var(--bg-hover)] shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         <div className="px-3 pb-2">
@@ -341,7 +366,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 key={id}
                 type="button"
-                onClick={() => setFilter(id)}
+                onClick={() => {
+                  setFilter(id);
+                  setMobileNavOpen(false);
+                }}
                 className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[12px] transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-[var(--bg-hover)] text-[var(--text)] font-semibold'
@@ -383,26 +411,37 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto bg-[var(--bg-app)]">
-        <div className="max-w-6xl mx-auto px-8 py-7 space-y-7">
-          {/* Minimal Header */}
-          <header className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-4">
-            <div className="min-w-0">
-              <h1 className="text-[20px] font-semibold tracking-tight truncate">{titleMap[filter]}</h1>
+      <main className="flex-1 overflow-y-auto bg-[var(--bg-app)] min-w-0">
+        <div className="max-w-6xl mx-auto px-4 sm:px-8 py-5 sm:py-7 space-y-6 sm:space-y-7">
+          {/* Minimal Floating Header */}
+          <header className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                aria-label="Abrir menu"
+                onClick={() => setMobileNavOpen(true)}
+                className="md:hidden w-9 h-9 rounded-full border border-[var(--border)] flex items-center justify-center text-[var(--text)] shrink-0"
+                style={{ background: 'var(--float)', boxShadow: 'var(--sh)' }}
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+              <h1 className="text-[19px] sm:text-[21px] font-semibold tracking-tight truncate">{titleMap[filter]}</h1>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onImport}
-                className="h-8 px-3 rounded-lg bg-[var(--bg-panel)] border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text)] text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="h-8 px-3 rounded-full border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text)] text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                style={{ background: 'var(--float)', boxShadow: 'var(--sh)' }}
               >
                 <Upload className="w-3.5 h-3.5" />
-                <span>Importar</span>
+                <span className="hidden sm:inline">Importar</span>
               </button>
               <button
                 type="button"
                 onClick={onNewFigJam}
-                className="h-8 px-3 rounded-lg bg-[var(--bg-panel)] border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text)] text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="h-8 px-3 rounded-full border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text)] text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                style={{ background: 'var(--float)', boxShadow: 'var(--sh)' }}
               >
                 <FilePlus2 className="w-3.5 h-3.5" />
                 <span>Novo quadro</span>
@@ -410,8 +449,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNewDesign()}
-                className="h-8 px-3.5 rounded-lg text-white text-[12px] font-semibold flex items-center gap-1.5 transition-opacity hover:opacity-90 whitespace-nowrap"
-                style={{ backgroundColor: 'var(--accent)' }}
+                className="h-8 px-3.5 rounded-full text-white text-[12px] font-semibold flex items-center gap-1.5 transition-opacity hover:opacity-90 whitespace-nowrap"
+                style={{ backgroundColor: 'var(--accent)', boxShadow: '0 4px 14px rgba(13,153,255,0.28)' }}
               >
                 <FilePlus2 className="w-3.5 h-3.5" />
                 <span>Novo design</span>

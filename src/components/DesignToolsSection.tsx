@@ -5,6 +5,7 @@ import {
   Eraser,
   FlipHorizontal2,
   FlipVertical2,
+  Frame,
   Grid3x3,
   Highlighter,
   Maximize2,
@@ -19,7 +20,9 @@ import {
   Scissors,
   Sparkles,
   Square,
+  Star,
   Type,
+  Wand2,
 } from 'lucide-react';
 import type { CanvasObject, ToolType } from '../types/editor';
 import {
@@ -109,92 +112,105 @@ export const DesignToolsSection: React.FC<DesignToolsSectionProps> = ({
   };
 
   const toolButtons: Array<{ id: ToolType; label: string; icon: React.ReactNode }> = [
-    { id: 'pen', label: 'Caneta', icon: <PenTool className="w-3.5 h-3.5" /> },
-    { id: 'pencil', label: 'Lápis', icon: <Highlighter className="w-3.5 h-3.5" /> },
-    { id: 'brush', label: 'Pincel', icon: <Brush className="w-3.5 h-3.5" /> },
-    { id: 'measure', label: 'Régua', icon: <Ruler className="w-3.5 h-3.5" /> },
-    { id: 'eraser', label: 'Borracha', icon: <Eraser className="w-3.5 h-3.5" /> },
-    { id: 'text', label: 'Texto', icon: <Type className="w-3.5 h-3.5" /> },
-    { id: 'eyedropper', label: 'Gotas', icon: <Pipette className="w-3.5 h-3.5" /> },
-    { id: 'slice', label: 'Slice', icon: <Scissors className="w-3.5 h-3.5" /> },
+    { id: 'pen', label: 'Caneta (P)', icon: <PenTool className="w-3.5 h-3.5" /> },
+    { id: 'pencil', label: 'Lápis (Shift+P)', icon: <Highlighter className="w-3.5 h-3.5" /> },
+    { id: 'brush', label: 'Pincel (B)', icon: <Brush className="w-3.5 h-3.5" /> },
+    { id: 'eraser', label: 'Borracha (E)', icon: <Eraser className="w-3.5 h-3.5" /> },
+    { id: 'text', label: 'Texto (T)', icon: <Type className="w-3.5 h-3.5" /> },
+    { id: 'measure', label: 'Régua (M)', icon: <Ruler className="w-3.5 h-3.5" /> },
+    { id: 'eyedropper', label: 'Conta-gotas (I)', icon: <Pipette className="w-3.5 h-3.5" /> },
+    { id: 'slice', label: 'Slice (Shift+S)', icon: <Scissors className="w-3.5 h-3.5" /> },
+    { id: 'frame', label: 'Frame (F)', icon: <Frame className="w-3.5 h-3.5" /> },
+    { id: 'rect', label: 'Retângulo (R)', icon: <Square className="w-3.5 h-3.5" /> },
+    { id: 'ellipse', label: 'Elipse (O)', icon: <Circle className="w-3.5 h-3.5" /> },
+    { id: 'star', label: 'Estrela', icon: <Star className="w-3.5 h-3.5" /> },
   ];
 
   return (
     <>
-      {/* 1. Ferramentas do Designer (always accessible in Design tab) */}
-      <section className="px-3 py-2.5 space-y-2">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[11px] font-semibold text-[var(--text)]">Ferramentas do Designer</h3>
-          <span className="text-[10px] text-[var(--text-muted)]">Acesso rápido</span>
+      {/* 1. Ferramentas do Designer (compact minimalist grid) */}
+      <section className="px-2.5 py-2 space-y-1.5">
+        <div className="flex items-center justify-between px-0.5">
+          <h3 className="text-[10.5px] font-semibold text-[var(--text)]">Ferramentas</h3>
+          <span className="text-[9.5px] text-[var(--text-muted)]">12 atalhos</span>
         </div>
 
-        <div className="grid grid-cols-4 gap-1">
+        <div className="grid grid-cols-6 gap-1">
           {toolButtons.map((tb) => {
             const active = activeTool === tb.id;
             return (
               <button
                 key={tb.id}
                 type="button"
+                title={tb.label}
                 aria-label={`Ativar ferramenta ${tb.label}`}
                 onClick={() => {
                   onSelectTool?.(tb.id);
-                  onCopyFeedback(`Ferramenta ${tb.label}`);
+                  onCopyFeedback(tb.label);
                 }}
-                className={`h-11 rounded-md flex flex-col items-center justify-center gap-0.5 text-[9.5px] font-medium transition-colors ${
+                className={`h-7 rounded-lg flex items-center justify-center transition-all active:scale-95 ${
                   active
-                    ? 'bg-[var(--accent)] text-white'
+                    ? 'bg-[var(--accent)] text-white shadow-sm'
                     : 'bg-[var(--bg-input)] text-[var(--text-sec)] hover:bg-[var(--bg-hover)] hover:text-[var(--text)]'
                 }`}
               >
                 {tb.icon}
-                <span className="truncate">{tb.label}</span>
               </button>
             );
           })}
         </div>
 
-        {onOpenIconsTab && (
-          <button
-            type="button"
-            onClick={onOpenIconsTab}
-            className="w-full h-7 rounded-md bg-[var(--accent-soft)] hover:brightness-110 text-[var(--text)] text-[11px] font-semibold flex items-center justify-center gap-1.5 border border-[var(--accent)]/40 transition-all"
-          >
-            <Sparkles className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
-            Abrir {TOTAL_ICONS_COUNT.toLocaleString('pt-BR')} Ícones Vetoriais
-          </button>
+        {(onOpenIconsTab || onOpenGenerators) && (
+          <div className="grid grid-cols-2 gap-1 pt-0.5">
+            {onOpenIconsTab && (
+              <button
+                type="button"
+                title={`Abrir ${TOTAL_ICONS_COUNT.toLocaleString('pt-BR')} Ícones Vetoriais`}
+                onClick={onOpenIconsTab}
+                className="h-7 px-2 rounded-lg bg-[var(--accent-soft)] hover:brightness-110 text-[var(--text)] text-[10.5px] font-semibold flex items-center justify-center gap-1 border border-[var(--accent)]/35 transition-all whitespace-nowrap"
+              >
+                <Sparkles className="w-3 h-3 shrink-0" style={{ color: 'var(--accent)' }} />
+                <span>{TOTAL_ICONS_COUNT.toLocaleString('pt-BR')} Ícones</span>
+              </button>
+            )}
+            {onOpenGenerators && (
+              <button
+                type="button"
+                title="Abrir Geradores SVG e WCAG"
+                onClick={() => onOpenGenerators('wave')}
+                className="h-7 px-2 rounded-lg bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[var(--text)] text-[10.5px] font-medium flex items-center justify-center gap-1 border border-[var(--border-subtle)] transition-colors whitespace-nowrap"
+              >
+                <Wand2 className="w-3 h-3 shrink-0 opacity-80" />
+                <span>Geradores</span>
+              </button>
+            )}
+          </div>
         )}
 
         {onOpenGenerators && (
-          <div className="space-y-1.5 pt-0.5">
-            <button
-              type="button"
-              onClick={() => onOpenGenerators('wave')}
-              className="w-full h-7 rounded-md bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[var(--text)] text-[11px] font-semibold flex items-center justify-center gap-1.5 border border-[var(--border-subtle)] transition-colors"
-            >
-              <Sparkles className="w-3.5 h-3.5 opacity-80" />
-              Geradores SVG e WCAG
-            </button>
-            <div className="grid grid-cols-4 gap-1">
-              {([
-                ['wave', 'Ondas'],
-                ['blob', 'Bolhas'],
-                ['pattern', 'Padrões'],
-                ['contrast', 'WCAG'],
-                ['barcode', 'Código'],
-                ['badge', 'Selo'],
-                ['mockup', 'Mockup'],
-                ['table', 'Tabela'],
-              ] as Array<[GeneratorTab, string]>).map(([gt, label]) => (
-                <button
-                  key={gt}
-                  type="button"
-                  onClick={() => onOpenGenerators(gt)}
-                  className="h-6 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[9.5px] font-medium text-[var(--text-sec)] hover:text-[var(--text)]"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {([
+              ['wave', 'Ondas'],
+              ['blob', 'Bolhas'],
+              ['pattern', 'Padrões'],
+              ['contrast', 'WCAG'],
+              ['barcode', 'Código'],
+              ['badge', 'Selo'],
+              ['mockup', 'Mockup'],
+              ['table', 'Tabela'],
+              ['burst', 'Raios'],
+              ['shades', 'Cores'],
+              ['type', 'Tipo'],
+            ] as Array<[GeneratorTab, string]>).map(([gt, label]) => (
+              <button
+                key={gt}
+                type="button"
+                onClick={() => onOpenGenerators(gt)}
+                className="h-5 px-1.5 rounded-md bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[9.5px] font-medium text-[var(--text-sec)] hover:text-[var(--text)] transition-colors"
+              >
+                {label}
+              </button>
+            ))}
           </div>
         )}
       </section>

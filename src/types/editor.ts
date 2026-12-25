@@ -316,6 +316,11 @@ export interface CanvasObject {
   clipContent?: boolean;
   isComponent?: boolean;
   exports?: ExportSetting[];
+  originalSrc?: string;
+  cut?: { l: number; t: number; w: number; h: number };
+  comp?: string;
+  inst?: string;
+  styleId?: string;
 }
 
 export interface CanvasGuide {
@@ -360,8 +365,21 @@ export interface WorkspaceState {
   savedComponents?: SavedComponent[];
 }
 
-export type ThemeMode = 'dark' | 'light' | 'midnight' | 'system';
+export type ThemeMode =
+  | 'dark'
+  | 'graphite'
+  | 'oled'
+  | 'midnight'
+  | 'slate'
+  | 'nord'
+  | 'espresso'
+  | 'light'
+  | 'system';
 export type GridStyle = 'dots' | 'lines' | 'none';
+export type WheelMode = 'pan' | 'zoom';
+export type MiddleButtonMode = 'pan' | 'fit' | 'reset';
+export type MouseSideButtonsMode = 'undo-redo' | 'home-editor' | 'pages' | 'off';
+export type DoubleClickCanvasMode = 'text' | 'fit' | 'none';
 
 export interface PlatformPrefs {
   theme: ThemeMode;
@@ -381,8 +399,15 @@ export interface PlatformPrefs {
   homeViewMode?: 'grid' | 'list';
   homeSortBy?: 'updated' | 'name' | 'layers';
   homeShowTemplates?: boolean;
+  wheelMode?: WheelMode;
+  invertWheel?: boolean;
+  middleButtonMode?: MiddleButtonMode;
+  mouseSideButtons?: MouseSideButtonsMode;
+  doubleClickCanvas?: DoubleClickCanvasMode;
+  keyboardGlobalShortcuts?: boolean;
+  reducedMotion?: boolean;
 }
 
 export type HomeFilter = 'recent' | 'drafts' | 'projects' | 'favorites' | 'templates' | 'trash';
-export type LeftTab = 'file' | 'assets' | 'icons' | 'palettes';
+export type LeftTab = 'file' | 'assets' | 'icons' | 'palettes' | 'tools';
 export type RightTab = 'design' | 'prototype' | 'inspect';

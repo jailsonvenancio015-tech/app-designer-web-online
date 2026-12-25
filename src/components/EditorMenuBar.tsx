@@ -53,7 +53,7 @@ export const EditorMenuBar: React.FC<EditorMenuBarProps> = ({ groups }) => {
           setOpen((v) => !v);
           if (!open && groups[0]) setActiveGroupId(groups[0].id);
         }}
-        className="h-7 px-2 rounded-md hover:bg-[var(--bg-input)] flex items-center gap-1 text-[11px] font-medium whitespace-nowrap"
+        className="h-8 px-2.5 rounded-full hover:bg-[var(--bg-hover)] flex items-center gap-1 text-[11.5px] font-medium whitespace-nowrap transition-colors"
       >
         <span>Menu</span>
         <ChevronDown className="w-3 h-3 opacity-70" />
@@ -61,7 +61,7 @@ export const EditorMenuBar: React.FC<EditorMenuBarProps> = ({ groups }) => {
 
       {open && activeGroup && (
         <div
-          className="studio-popover absolute left-0 top-9 flex overflow-hidden z-[900] min-w-[420px]"
+          className="studio-popover fixed sm:absolute left-2.5 sm:left-0 top-[58px] sm:top-11 flex overflow-hidden z-[900] w-[min(420px,calc(100vw-20px))] max-h-[calc(100dvh-80px)] overflow-y-auto"
           role="menu"
         >
           {/* Left Category Column */}

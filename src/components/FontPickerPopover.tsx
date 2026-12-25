@@ -9,6 +9,7 @@ import {
   pushRecentFont,
   type FontCategory,
 } from '../utils/fonts';
+import { useFloating } from '../utils/useFloating';
 
 interface FontPickerPopoverProps {
   value: string;
@@ -24,6 +25,7 @@ export const FontPickerPopover: React.FC<FontPickerPopoverProps> = ({ value, onC
   const [recents, setRecents] = useState<string[]>(() => loadRecentFonts());
   const wrapRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const floatRef = useFloating('font-picker', () => setOpen(false), open);
 
   const currentMeta = useMemo(() => findFontMeta(value), [value]);
   const filtered = useMemo(() => filterFonts(query, category), [query, category]);
@@ -70,10 +72,14 @@ export const FontPickerPopover: React.FC<FontPickerPopoverProps> = ({ value, onC
 
       {open && (
         <div
-          className="studio-popover fixed right-[268px] top-[180px] w-[272px] max-h-[430px] flex flex-col overflow-hidden z-[900]"
+          ref={floatRef}
+          className="studio-popover fixed right-[304px] top-[180px] w-[276px] max-h-[440px] flex flex-col overflow-hidden z-[900]"
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <div className="p-2 border-b border-[var(--border)] space-y-2 shrink-0">
+          <div
+            data-float-handle
+            className="p-2.5 border-b border-[var(--border)] space-y-2 shrink-0 cursor-move select-none"
+          >
             <div className="relative">
               <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
