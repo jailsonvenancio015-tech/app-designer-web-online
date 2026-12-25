@@ -50,6 +50,8 @@ export const FONT_OPTIONS: Array<{ label: string; value: string }> = FONT_CATALO
 
 export const DEFAULT_PREFS: PlatformPrefs = {
   theme: 'dark',
+  uiBorderStyle: 'rounded',
+  uiLayoutStyle: 'floating',
   accent: '#0D99FF',
   canvasBg: '',
   uiScale: 100,

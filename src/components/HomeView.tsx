@@ -265,7 +265,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     filter !== 'trash' && filter !== 'templates' && !query.trim() && pinnedProjects.length > 0;
 
   return (
-    <div className="h-[100dvh] w-screen flex bg-[var(--bg-app)] text-[var(--text)] overflow-hidden relative">
+    <div data-ui-shell="1" className="h-[100dvh] w-screen flex bg-[var(--bg-app)] text-[var(--text)] overflow-hidden relative">
       {/* Mobile Sidebar Backdrop */}
       {mobileNavOpen && (
         <div
@@ -431,7 +431,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={onImport}
-                className="h-8 px-3 rounded-full border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text)] text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="h-8 px-3 rounded-[var(--ui-radius-pill)] border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text)] text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 style={{ background: 'var(--float)', boxShadow: 'var(--sh)' }}
               >
                 <Upload className="w-3.5 h-3.5" />
@@ -440,7 +440,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={onNewFigJam}
-                className="h-8 px-3 rounded-full border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text)] text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="h-8 px-3 rounded-[var(--ui-radius-pill)] border border-[var(--border)] hover:bg-[var(--bg-hover)] text-[var(--text)] text-[12px] font-medium flex items-center gap-1.5 transition-colors whitespace-nowrap"
                 style={{ background: 'var(--float)', boxShadow: 'var(--sh)' }}
               >
                 <FilePlus2 className="w-3.5 h-3.5" />
@@ -449,7 +449,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={() => onNewDesign()}
-                className="h-8 px-3.5 rounded-full text-white text-[12px] font-semibold flex items-center gap-1.5 transition-opacity hover:opacity-90 whitespace-nowrap"
+                className="h-8 px-3.5 rounded-[var(--ui-radius-pill)] text-white text-[12px] font-semibold flex items-center gap-1.5 transition-opacity hover:opacity-90 whitespace-nowrap"
                 style={{ backgroundColor: 'var(--accent)', boxShadow: '0 4px 14px rgba(13,153,255,0.28)' }}
               >
                 <FilePlus2 className="w-3.5 h-3.5" />

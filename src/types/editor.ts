@@ -405,9 +405,13 @@ export type MiddleButtonMode = 'pan' | 'fit' | 'reset';
 export type MouseSideButtonsMode = 'undo-redo' | 'home-editor' | 'pages' | 'off';
 export type DoubleClickCanvasMode = 'text' | 'fit' | 'none';
 export type DragQualityMode = 'ultra-fast' | 'balanced' | 'full';
+export type UiBorderStyle = 'rounded' | 'standard';
+export type UiLayoutStyle = 'floating' | 'docked';
 
 export interface PlatformPrefs {
   theme: ThemeMode;
+  uiBorderStyle?: UiBorderStyle;
+  uiLayoutStyle?: UiLayoutStyle;
   accent: string;
   canvasBg: string;
   uiScale: number;

@@ -20,6 +20,8 @@ import type {
   MouseSideButtonsMode,
   PlatformPrefs,
   ThemeMode,
+  UiBorderStyle,
+  UiLayoutStyle,
   WheelMode,
 } from '../types/editor';
 import { DEFAULT_PREFS, FONT_OPTIONS } from '../utils/store';
@@ -373,6 +375,197 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </section>
 
+                {/* UI Border Style: Arredondada vs Padrão */}
+                <section className="space-y-2.5 pt-3 border-t border-[var(--border-subtle)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-[12.5px] font-semibold">Estilo das bordas da interface</h3>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Escolha entre painéis e botões arredondados ou o visual padrão reto e compacto.
+                      </p>
+                    </div>
+                    <span className="text-[10.5px] text-[var(--text-muted)] font-medium shrink-0">
+                      {(prefs.uiBorderStyle || 'rounded') === 'rounded' ? 'Arredondada' : 'Padrão'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        {
+                          id: 'rounded' as UiBorderStyle,
+                          label: 'Arredondada',
+                          desc: 'Cantos suaves nos painéis, dock, botões, menus e cartões.',
+                        },
+                        {
+                          id: 'standard' as UiBorderStyle,
+                          label: 'Padrão',
+                          desc: 'Cantos retos e discretos no estilo clássico de editor.',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (prefs.uiBorderStyle || 'rounded') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-corner-preview={opt.id}
+                          aria-pressed={active}
+                          onClick={() => set('uiBorderStyle', opt.id)}
+                          className={`text-left p-2.5 border transition-all flex items-center gap-3 ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                              : 'border-[var(--border)] bg-[var(--bg-panel-alt)]/70 hover:bg-[var(--bg-hover)]'
+                          }`}
+                        >
+                          {/* Mini UI preview showing panel + dock + button corner style */}
+                          <div
+                            data-preview-box="panel"
+                            className="w-20 h-14 shrink-0 border border-[var(--border)] bg-[var(--bg-app)] p-1.5 flex flex-col justify-between"
+                            aria-hidden="true"
+                          >
+                            <div className="flex items-start justify-between gap-1 flex-1">
+                              <div
+                                data-preview-box="btn"
+                                className="w-4 h-7 bg-[var(--bg-panel)] border border-[var(--border)]"
+                              />
+                              <div className="flex-1 h-7 flex flex-col gap-1 justify-center">
+                                <div
+                                  data-preview-box="btn"
+                                  className="h-2.5 w-full border border-[var(--border)]"
+                                  style={{ background: active ? 'var(--accent)' : 'var(--bg-panel)' }}
+                                />
+                                <div
+                                  data-preview-box="btn"
+                                  className="h-2 w-3/4 bg-[var(--bg-panel)] border border-[var(--border)]"
+                                />
+                              </div>
+                              <div
+                                data-preview-box="btn"
+                                className="w-4 h-7 bg-[var(--bg-panel)] border border-[var(--border)]"
+                              />
+                            </div>
+                            <div className="flex justify-center pt-0.5">
+                              <div
+                                data-preview-box="dock"
+                                className="w-11 h-2 bg-[var(--bg-panel)] border border-[var(--border)]"
+                              />
+                            </div>
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[12px] font-semibold">{opt.label}</span>
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  active ? '' : 'bg-[var(--border)]'
+                                }`}
+                                style={active ? { backgroundColor: 'var(--accent)' } : undefined}
+                              />
+                            </div>
+                            <span className="text-[10.5px] text-[var(--text-muted)] leading-snug block mt-0.5">
+                              {opt.desc}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* UI Layout Mode: Flutuante vs Encaixada */}
+                <section className="space-y-2.5 pt-3 border-t border-[var(--border-subtle)]">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-[12.5px] font-semibold">Posição dos painéis e barra</h3>
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Escolha se a interface flutua sobre o canvas ou fica encaixada nas bordas.
+                      </p>
+                    </div>
+                    <span className="text-[10.5px] text-[var(--text-muted)] font-medium shrink-0">
+                      {(prefs.uiLayoutStyle || 'floating') === 'floating' ? 'Flutuante' : 'Encaixada'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {(
+                      [
+                        {
+                          id: 'floating' as UiLayoutStyle,
+                          label: 'Flutuante',
+                          desc: 'Painéis laterais e barra de ferramentas suspensos com margem e sombra.',
+                        },
+                        {
+                          id: 'docked' as UiLayoutStyle,
+                          label: 'Encaixada',
+                          desc: 'Painéis e barra fixos nas bordas da tela, sem flutuar.',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = (prefs.uiLayoutStyle || 'floating') === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          data-layout-preview={opt.id}
+                          aria-pressed={active}
+                          onClick={() => set('uiLayoutStyle', opt.id)}
+                          className={`text-left p-2.5 rounded-xl border transition-all flex items-center gap-3 ${
+                            active
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                              : 'border-[var(--border)] bg-[var(--bg-panel-alt)]/70 hover:bg-[var(--bg-hover)]'
+                          }`}
+                        >
+                          {/* Mini layout preview */}
+                          <div
+                            data-preview-layout="canvas"
+                            className={`relative w-20 h-14 shrink-0 border border-[var(--border)] bg-[var(--bg-app)] overflow-hidden flex items-stretch justify-between gap-1 ${
+                              opt.id === 'docked' ? 'pb-2' : 'pb-3'
+                            }`}
+                            aria-hidden="true"
+                          >
+                            <div
+                              data-preview-layout="side"
+                              className={`w-4 bg-[var(--bg-panel)] border border-[var(--border)] ${
+                                opt.id === 'docked' ? 'border-t-0 border-b-0 border-l-0' : ''
+                              }`}
+                            />
+                            <div className="flex-1 flex items-center justify-center">
+                              <div
+                                className="w-5 h-3.5 rounded-[2px] opacity-85"
+                                style={{ background: active ? 'var(--accent)' : 'var(--border)' }}
+                              />
+                            </div>
+                            <div
+                              data-preview-layout="side"
+                              className={`w-4 bg-[var(--bg-panel)] border border-[var(--border)] ${
+                                opt.id === 'docked' ? 'border-t-0 border-b-0 border-r-0' : ''
+                              }`}
+                            />
+                            <div
+                              data-preview-layout="dock"
+                              className={`absolute h-2 bg-[var(--bg-panel)] border border-[var(--border)] ${
+                                opt.id === 'docked' ? 'border-l-0 border-r-0 border-b-0' : ''
+                              }`}
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="text-[12px] font-semibold">{opt.label}</span>
+                              <span
+                                className={`w-2 h-2 rounded-full shrink-0 ${
+                                  active ? '' : 'bg-[var(--border)]'
+                                }`}
+                                style={active ? { backgroundColor: 'var(--accent)' } : undefined}
+                              />
+                            </div>
+                            <span className="text-[10.5px] text-[var(--text-muted)] leading-snug block mt-0.5">
+                              {opt.desc}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
                 <section className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3 border-t border-[var(--border-subtle)]">
                   <label className="space-y-1">
                     <span className="text-[11px] text-[var(--text-sec)] font-medium block">Abrir sempre em</span>
@@ -690,7 +883,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <button
             type="button"
             onClick={() => onChange({ ...DEFAULT_PREFS })}
-            className="h-8 px-3 rounded-full text-[11.5px] text-[var(--text-sec)] hover:text-[var(--text)] hover:bg-[var(--bg-input)] flex items-center gap-1.5"
+            className="h-8 px-3 rounded-[var(--ui-radius-pill)] text-[11.5px] text-[var(--text-sec)] hover:text-[var(--text)] hover:bg-[var(--bg-input)] flex items-center gap-1.5"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             <span>Restaurar padrão</span>
@@ -698,7 +891,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="h-8 px-5 rounded-full text-white text-[11.5px] font-semibold hover:opacity-90 transition-opacity"
+            className="h-8 px-5 rounded-[var(--ui-radius-pill)] text-white text-[11.5px] font-semibold hover:opacity-90 transition-opacity"
             style={{ backgroundColor: 'var(--accent)' }}
           >
             Concluir

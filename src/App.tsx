@@ -178,6 +178,8 @@ export default function App() {
       root.classList.add('dark', `theme-${prefs.theme}`);
     }
     if (prefs.reducedMotion) root.classList.add('reduced-motion');
+    root.setAttribute('data-ui-corners', prefs.uiBorderStyle || 'rounded');
+    root.setAttribute('data-ui-layout', prefs.uiLayoutStyle || 'floating');
     root.style.setProperty('--accent', prefs.accent || '#0D99FF');
     if (prefs.canvasBg) {
       root.style.setProperty('--canvas-bg', prefs.canvasBg);

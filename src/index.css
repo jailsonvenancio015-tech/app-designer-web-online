@@ -746,3 +746,293 @@ textarea:focus-visible {
   }
 }
 
+/* =====================================================================
+   Global Platform UI Border Style: Arredondada (rounded) vs Padrão (standard)
+   Strictly scoped to platform chrome — never touches canvas [data-obj-id]
+   or circular swatches/toggles/avatars (.rounded-full).
+   ===================================================================== */
+:root,
+:root[data-ui-corners="rounded"] {
+  --ui-radius-panel: 18px;
+  --ui-radius-dock: 20px;
+  --ui-radius-modal: 20px;
+  --ui-radius-card: 14px;
+  --ui-radius-control: 10px;
+  --ui-radius-sm: 8px;
+  --ui-radius-pill: 9999px;
+}
+
+:root[data-ui-corners="standard"] {
+  --ui-radius-panel: 4px;
+  --ui-radius-dock: 6px;
+  --ui-radius-modal: 6px;
+  --ui-radius-card: 4px;
+  --ui-radius-control: 4px;
+  --ui-radius-sm: 3px;
+  --ui-radius-pill: 4px;
+}
+
+/* Core chrome containers */
+.figma-side-panel {
+  border-radius: var(--ui-radius-panel);
+}
+.figma-ui3-dock {
+  border-radius: var(--ui-radius-dock);
+}
+.figma-floating-btn {
+  border-radius: var(--ui-radius-control);
+}
+.studio-popover {
+  border-radius: var(--ui-radius-modal);
+}
+.studio-input {
+  border-radius: var(--ui-radius-control);
+}
+.effect-pill {
+  border-radius: var(--ui-radius-control);
+}
+.floating-side-panel {
+  border-radius: var(--ui-radius-panel);
+}
+.ui3-dock {
+  border-radius: var(--ui-radius-dock);
+}
+
+/* Ensure rounded mode also gives crisp modern softness to inner controls & cards */
+:root[data-ui-corners="rounded"] .figma-ui3-dock button:not(.rounded-full) {
+  border-radius: 10px;
+}
+:root[data-ui-corners="rounded"] .figma-side-panel .studio-input,
+:root[data-ui-corners="rounded"] [role="dialog"] .studio-input {
+  border-radius: 10px;
+}
+:root[data-ui-corners="rounded"] .figma-side-panel .rounded-\[6px\],
+:root[data-ui-corners="rounded"] .figma-side-panel .rounded-\[5px\],
+:root[data-ui-corners="rounded"] .figma-ui3-dock .rounded-\[7px\],
+:root[data-ui-corners="rounded"] .figma-ui3-dock .rounded-\[6px\] {
+  border-radius: 9px;
+}
+
+/* Standard (classic normal Figma default) crisp corner overrides scoped to UI chrome */
+:root[data-ui-corners="standard"] .floating-island,
+:root[data-ui-corners="standard"] .floating-title-pill {
+  border-radius: 6px;
+}
+:root[data-ui-corners="standard"] .floating-pill-btn {
+  border-radius: 4px;
+}
+:root[data-ui-corners="standard"] .floating-icon-btn {
+  border-radius: 4px;
+}
+:root[data-ui-corners="standard"] [data-ui-shell="1"] aside {
+  border-radius: 4px !important;
+}
+:root[data-ui-corners="standard"] .figma-side-panel .rounded-2xl,
+:root[data-ui-corners="standard"] .figma-ui3-dock .rounded-2xl,
+:root[data-ui-corners="standard"] .studio-popover .rounded-2xl,
+:root[data-ui-corners="standard"] [role="dialog"] .rounded-2xl,
+:root[data-ui-corners="standard"] [data-ui-shell="1"] .rounded-2xl,
+:root[data-ui-corners="standard"] [data-ui-shell="1"] .rounded-\[18px\],
+:root[data-ui-corners="standard"] .figma-side-panel .rounded-\[18px\],
+:root[data-ui-corners="standard"] .studio-popover .rounded-\[18px\] {
+  border-radius: 6px !important;
+}
+:root[data-ui-corners="standard"] .figma-side-panel .rounded-xl,
+:root[data-ui-corners="standard"] .figma-ui3-dock .rounded-xl,
+:root[data-ui-corners="standard"] .studio-popover .rounded-xl,
+:root[data-ui-corners="standard"] [role="dialog"] .rounded-xl,
+:root[data-ui-corners="standard"] [data-ui-shell="1"] .rounded-xl {
+  border-radius: 4px !important;
+}
+:root[data-ui-corners="standard"] .figma-side-panel .rounded-lg,
+:root[data-ui-corners="standard"] .figma-ui3-dock .rounded-lg,
+:root[data-ui-corners="standard"] .studio-popover .rounded-lg,
+:root[data-ui-corners="standard"] [role="dialog"] .rounded-lg,
+:root[data-ui-corners="standard"] [data-ui-shell="1"] .rounded-lg,
+:root[data-ui-corners="standard"] .figma-side-panel .rounded-\[6px\],
+:root[data-ui-corners="standard"] .figma-side-panel .rounded-\[5px\],
+:root[data-ui-corners="standard"] .figma-ui3-dock .rounded-\[7px\],
+:root[data-ui-corners="standard"] .figma-ui3-dock .rounded-\[6px\],
+:root[data-ui-corners="standard"] .figma-ui3-dock .rounded-\[5px\] {
+  border-radius: 3px !important;
+}
+:root[data-ui-corners="standard"] .figma-side-panel .rounded-md,
+:root[data-ui-corners="standard"] .figma-ui3-dock .rounded-md,
+:root[data-ui-corners="standard"] .studio-popover .rounded-md,
+:root[data-ui-corners="standard"] [role="dialog"] .rounded-md,
+:root[data-ui-corners="standard"] [data-ui-shell="1"] .rounded-md {
+  border-radius: 2px !important;
+}
+:root[data-ui-corners="standard"] .figma-ui3-dock button:not(.rounded-full) {
+  border-radius: 4px !important;
+}
+:root[data-ui-corners="standard"] .figma-side-panel button:not(.rounded-full):not([data-keep-round="1"]),
+:root[data-ui-corners="standard"] [role="dialog"] button:not(.rounded-full):not([data-keep-round="1"]),
+:root[data-ui-corners="standard"] [data-ui-shell="1"] button:not(.rounded-full):not([data-keep-round="1"]) {
+  border-radius: 4px;
+}
+:root[data-ui-corners="standard"] .canvas-top-hud,
+:root[data-ui-corners="standard"] .canvas-top-hud > div {
+  border-radius: 4px !important;
+}
+/* Protect the mini preview cards inside Settings so both previews always illustrate their true shape */
+[data-corner-preview="rounded"] {
+  border-radius: 14px !important;
+}
+[data-corner-preview="rounded"] [data-preview-box="panel"] {
+  border-radius: 10px !important;
+}
+[data-corner-preview="rounded"] [data-preview-box="dock"] {
+  border-radius: 9999px !important;
+}
+[data-corner-preview="rounded"] [data-preview-box="btn"] {
+  border-radius: 6px !important;
+}
+[data-corner-preview="standard"] {
+  border-radius: 4px !important;
+}
+[data-corner-preview="standard"] [data-preview-box="panel"] {
+  border-radius: 2px !important;
+}
+[data-corner-preview="standard"] [data-preview-box="dock"] {
+  border-radius: 3px !important;
+}
+[data-corner-preview="standard"] [data-preview-box="btn"] {
+  border-radius: 2px !important;
+}
+
+/* =====================================================================
+   Global Platform UI Layout Mode: Flutuante (floating) vs Encaixada (docked)
+   Combines cleanly with both Arredondada and Padrão border styles.
+   ===================================================================== */
+:root[data-ui-layout="docked"] .figma-side-panel {
+  top: 0 !important;
+  bottom: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  border-top: 0 !important;
+  border-bottom: 0 !important;
+  max-width: 100vw !important;
+}
+:root[data-ui-layout="docked"] .figma-side-panel[data-side-panel="left"] {
+  left: 0 !important;
+  border-left: 0 !important;
+}
+:root[data-ui-layout="docked"] .figma-side-panel[data-side-panel="right"] {
+  right: 0 !important;
+  border-right: 0 !important;
+}
+
+:root[data-ui-layout="docked"] .figma-side-toggle {
+  top: 0 !important;
+}
+:root[data-ui-layout="docked"] .figma-side-toggle.left-3 {
+  left: 0 !important;
+}
+:root[data-ui-layout="docked"] .figma-side-toggle.right-3 {
+  right: 0 !important;
+}
+:root[data-ui-layout="docked"] .figma-side-toggle .figma-floating-btn {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  border-top: 0 !important;
+  height: 36px;
+}
+:root[data-ui-layout="docked"] .figma-side-toggle.left-3 .figma-floating-btn {
+  border-left: 0 !important;
+}
+:root[data-ui-layout="docked"] .figma-side-toggle.right-3 .figma-floating-btn {
+  border-right: 0 !important;
+}
+
+/* Bottom toolbar docked flush against the bottom viewport edge */
+:root[data-ui-layout="docked"] .figma-ui3-dock.bottom-dock {
+  position: fixed !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  max-width: 100vw !important;
+  translate: none !important;
+  transform: none !important;
+  justify-content: center !important;
+  border-radius: 0 !important;
+  border-left: 0 !important;
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  box-shadow: none !important;
+  background: var(--bg-panel) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding-top: 5px !important;
+  padding-bottom: 5px !important;
+}
+
+:root[data-ui-layout="docked"] .canvas-top-hud {
+  top: 32px !important;
+  box-shadow: none !important;
+}
+
+/* Home sidebar docked flush to left edge with no floating margin or shadow */
+:root[data-ui-layout="docked"] [data-ui-shell="1"] aside,
+:root[data-ui-layout="docked"][data-ui-corners="standard"] [data-ui-shell="1"] aside,
+:root[data-ui-layout="docked"][data-ui-corners="rounded"] [data-ui-shell="1"] aside {
+  margin: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  border-top: 0 !important;
+  border-bottom: 0 !important;
+  border-left: 0 !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--bg-panel) !important;
+}
+@media (max-width: 767px) {
+  :root[data-ui-layout="docked"] [data-ui-shell="1"] aside {
+    top: 0 !important;
+    bottom: 0 !important;
+    left: 0 !important;
+  }
+}
+@media (max-width: 900px) {
+  :root[data-ui-layout="docked"] .figma-side-panel {
+    bottom: 45px !important;
+  }
+  :root[data-ui-layout="docked"] .canvas-top-hud {
+    top: 44px !important;
+  }
+}
+
+/* Keep layout mini-previews inside Settings visually accurate regardless of active mode */
+[data-layout-preview="floating"] [data-preview-layout="canvas"] {
+  padding: 5px 5px 14px 5px !important;
+}
+[data-layout-preview="floating"] [data-preview-layout="side"] {
+  border-radius: 4px !important;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.25) !important;
+}
+[data-layout-preview="floating"] [data-preview-layout="dock"] {
+  bottom: 3px !important;
+  left: 50% !important;
+  translate: -50% 0 !important;
+  transform: none !important;
+  width: 34px !important;
+  border-radius: 9999px !important;
+}
+[data-layout-preview="docked"] [data-preview-layout="canvas"] {
+  padding: 0 0 8px 0 !important;
+}
+[data-layout-preview="docked"] [data-preview-layout="side"] {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+[data-layout-preview="docked"] [data-preview-layout="dock"] {
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  translate: none !important;
+  transform: none !important;
+  border-radius: 0 !important;
+}
+
