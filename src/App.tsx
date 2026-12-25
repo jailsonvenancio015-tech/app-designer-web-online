@@ -2184,6 +2184,62 @@ export default function App() {
                   setPageObjects((prev) => [...prev, ...extras], true);
                   showToast('Duplicação radial 6× criada');
                 }}
+                onInsertGlassShape={(kind) => {
+                  const cx = Math.round((window.innerWidth * 0.5 - panX) / Math.max(0.2, zoom));
+                  const cy = Math.round((window.innerHeight * 0.5 - panY) / Math.max(0.2, zoom));
+                  const cfg: Record<
+                    'card' | 'lens' | 'pill' | 'prism',
+                    { name: string; type: 'rect' | 'ellipse'; w: number; h: number; r: number; fx: Partial<ReturnType<typeof createDefaultEffect>> }
+                  > = {
+                    card: {
+                      name: 'Card Vidro',
+                      type: 'rect',
+                      w: 280,
+                      h: 170,
+                      r: 24,
+                      fx: { warpMode: 'bezel', lens: 68, refraction: 85, frost: 6, dispersion: 58, glassOpacity: 12, innerGlare: 22, caustics: 18 },
+                    },
+                    lens: {
+                      name: 'Lupa de Vidro',
+                      type: 'ellipse',
+                      w: 170,
+                      h: 170,
+                      r: 999,
+                      fx: { warpMode: 'convex', lens: 120, refraction: 100, frost: 0, dispersion: 68, glassOpacity: 2, depth: 32, innerGlare: 48, caustics: 26, thickness: 8 },
+                    },
+                    pill: {
+                      name: 'Pílula Vidro',
+                      type: 'rect',
+                      w: 210,
+                      h: 64,
+                      r: 999,
+                      fx: { warpMode: 'wave', lens: 78, refraction: 90, frost: 4, dispersion: 52, glassOpacity: 10, distortion: 14, wave: 38, innerGlare: 32 },
+                    },
+                    prism: {
+                      name: 'Prisma Vidro',
+                      type: 'rect',
+                      w: 220,
+                      h: 150,
+                      r: 20,
+                      fx: { warpMode: 'prism', lens: 92, refraction: 95, frost: 3, dispersion: 100, iridescence: 72, glassOpacity: 10, rim: 3, rimColor: '#67E8F9', thickness: 6 },
+                    },
+                  };
+                  const spec = cfg[kind];
+                  const obj = makeBaseObject({
+                    type: spec.type,
+                    name: spec.name,
+                    x: Math.round(cx - spec.w / 2),
+                    y: Math.round(cy - spec.h / 2),
+                    w: spec.w,
+                    h: spec.h,
+                    radius: spec.r,
+                    fill: { enabled: true, color: '#FFFFFF', opacity: 6, type: 'solid' },
+                    stroke: { enabled: true, color: '#FFFFFF', width: 1, style: 'solid' },
+                    effects: [{ ...createDefaultEffect('glass'), ...spec.fx }],
+                  });
+                  addObject(obj, true);
+                  showToast(`${spec.name} inserido`);
+                }}
                 onExportSVG={() => {
                   exportObjectsToSVG(
                     selectedObjects.length ? selectedObjects : objects,

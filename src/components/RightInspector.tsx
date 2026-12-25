@@ -41,11 +41,13 @@ import type {
   ExportFormat,
   ExportSetting,
   FillStyle,
+  GlassWarpMode,
   RightTab,
   ShaderPalette,
   TexturePattern,
   ToolType,
 } from '../types/editor';
+import { GLASS_WARP_LABELS, randomizeGlassEffect } from '../utils/glass';
 import {
   buildFillBackground,
   buildPolygonClip,
@@ -110,6 +112,7 @@ interface RightInspectorProps {
   onCenterInCanvas?: () => void;
   onFitToFrame?: () => void;
   onDuplicateRadial?: () => void;
+  onInsertGlassShape?: (kind: 'card' | 'lens' | 'pill' | 'prism') => void;
   headerSlot?: React.ReactNode;
   pageBg?: string;
   onChangePageBg?: (hex: string) => void;
@@ -231,6 +234,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   onCenterInCanvas,
   onFitToFrame,
   onDuplicateRadial,
+  onInsertGlassShape,
   headerSlot,
   pageBg,
   onChangePageBg,
@@ -243,6 +247,8 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   const [showExportPreview, setShowExportPreview] = useState(false);
   const [codeFormat, setCodeFormat] = useState<'css' | 'tailwind' | 'jsx'>('css');
   const [copiedCode, setCopiedCode] = useState(false);
+  const [glassSubTab, setGlassSubTab] = useState<'warp' | 'optics' | 'light' | 'extras'>('warp');
+  const [glassSeed, setGlassSeed] = useState(1);
   const asideRef = React.useRef<HTMLElement>(null);
 
   React.useEffect(() => {
@@ -449,6 +455,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 onOpenGenerators={onOpenGenerators}
                 onUpdateObjects={onUpdateObjects}
                 selIds={selIds}
+                onInsertGlassShape={onInsertGlassShape}
                 onCopyFeedback={onCopyFeedback}
               />
             </>
@@ -1648,62 +1655,224 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
                           {isGlass && (
                             <div className="space-y-2">
-                              <div className="flex flex-wrap gap-1">
+                              {/* 12 Presets grid */}
+                              <div className="grid grid-cols-4 gap-1">
                                 {GLASS_PRESETS.map((preset) => (
                                   <button
                                     key={preset.id}
                                     type="button"
                                     onClick={() => updFx(preset.values)}
-                                    className="px-2 py-1 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] font-medium"
+                                    className="px-1 py-1 rounded-md bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[9.5px] font-medium truncate transition-colors"
+                                    title={`Aplicar preset ${preset.label}`}
                                   >
                                     {preset.label}
                                   </button>
                                 ))}
                               </div>
-                              <div className="space-y-1">
-                                <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-                                  <span>Transparência</span>
-                                  <span className="font-mono-num text-[var(--text-sec)]">{fx.glassOpacity ?? 100}%</span>
+
+                              {/* Quick glass actions */}
+                              <div className="grid grid-cols-4 gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextSeed = glassSeed + 1;
+                                    setGlassSeed(nextSeed);
+                                    updFx(randomizeGlassEffect(nextSeed));
+                                    onCopyFeedback('Variação de vidro gerada');
+                                  }}
+                                  className="h-6 rounded-md bg-[var(--accent-soft)] hover:brightness-110 text-[9.5px] font-semibold text-[var(--text)]"
+                                  title="Sortear deformação, luz e efeitos ópticos"
+                                >
+                                  Aleatório
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => updFx({ glassOpacity: 0 })}
+                                  className="h-6 rounded-md bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[9.5px] font-medium"
+                                  title="Cristal puro (0% corpo, efeitos 100% ativos)"
+                                >
+                                  Cristal 0%
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => updFx({ glassOpacity: 100 })}
+                                  className="h-6 rounded-md bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[9.5px] font-medium"
+                                  title="Placa densa (100% corpo, efeitos 100% ativos)"
+                                >
+                                  Denso 100%
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const fresh = createDefaultEffect('glass');
+                                    fresh.id = fx.id;
+                                    updFx(fresh);
+                                    onCopyFeedback('Vidro resetado');
+                                  }}
+                                  className="h-6 rounded-md bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[9.5px] font-medium text-[var(--text-muted)] hover:text-[var(--text)]"
+                                  title="Restaurar valores padrão do vidro"
+                                >
+                                  Resetar
+                                </button>
+                              </div>
+
+                              {/* Independent body opacity veil (NEVER removes other glass effects) */}
+                              <div className="rounded-lg bg-[var(--bg-input)]/60 px-2 py-1.5 space-y-1 border border-[var(--border-subtle)]">
+                                <div className="flex items-center justify-between text-[10px]">
+                                  <span className="font-medium text-[var(--text)]">Opacidade do corpo</span>
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      type="color"
+                                      aria-label="Cor do corpo do vidro"
+                                      value={fx.bodyColor || '#FFFFFF'}
+                                      onChange={(e) => updFx({ bodyColor: e.target.value })}
+                                      className="w-4 h-4 rounded bg-transparent border border-[var(--border)] cursor-pointer p-0"
+                                    />
+                                    <span className="font-mono-num text-[var(--text-sec)] w-7 text-right">{fx.glassOpacity ?? 16}%</span>
+                                  </div>
                                 </div>
                                 <input
                                   type="range"
                                   aria-label="Transparência do vidro"
                                   min={0}
                                   max={100}
-                                  value={fx.glassOpacity ?? 100}
+                                  value={fx.glassOpacity ?? 16}
                                   onChange={(e) => updFx({ glassOpacity: Number(e.target.value) })}
                                   className="w-full h-1.5 accent-[var(--accent)] cursor-pointer"
                                 />
+                                <p className="text-[9px] text-[var(--text-muted)] leading-tight">
+                                  Ajusta só o véu do vidro — refração, deformação, brilho e bordas continuam ativos.
+                                </p>
                               </div>
-                              <div className="grid grid-cols-2 gap-1.5">
-                                <ScrubPill label="Refração" value={fx.lens ?? fx.refraction ?? 55} suffix="%" min={0} max={100} onChange={(v) => updFx({ lens: v, refraction: v })} />
-                                <ScrubPill label="Fosco" value={fx.frost ?? 6} suffix="px" min={0} max={48} onChange={(v) => updFx({ frost: v })} />
-                                <ScrubPill label="Profund." value={fx.depth ?? 20} min={0} max={100} onChange={(v) => updFx({ depth: v })} />
-                                <ScrubPill label="Dispersão" value={fx.dispersion ?? 50} suffix="%" min={0} max={100} onChange={(v) => updFx({ dispersion: v })} />
-                                <ScrubPill label="Saturação" value={fx.sat ?? 145} suffix="%" min={50} max={250} onChange={(v) => updFx({ sat: v })} />
-                                <ScrubPill label="Brilho F." value={fx.bright ?? 110} suffix="%" min={50} max={180} onChange={(v) => updFx({ bright: v })} />
-                                <ScrubPill label="Reflexo" value={fx.gloss ?? 82} suffix="%" min={0} max={100} onChange={(v) => updFx({ gloss: v, specular: v })} />
-                                <ScrubPill label="Luz" value={fx.lightAngle ?? -45} suffix="°" min={-180} max={180} onChange={(v) => updFx({ lightAngle: v })} />
-                                <ScrubPill label="Distorção" value={fx.distortion ?? 8} min={0} max={100} onChange={(v) => updFx({ distortion: v })} />
-                                <ScrubPill label="Onda" value={fx.wave ?? 35} min={0} max={100} onChange={(v) => updFx({ wave: v })} />
-                                <ScrubPill label="Borda" value={fx.rim ?? 2} suffix="px" min={0} max={12} onChange={(v) => updFx({ rim: v })} />
-                                <label className="flex items-center justify-center gap-1.5 bg-[var(--bg-input)] rounded-lg text-[10px] cursor-pointer">
-                                  <input type="checkbox" checked={!!fx.ribbed} onChange={(e) => updFx({ ribbed: e.target.checked })} className="accent-[var(--accent)]" />
-                                  <span>Canelado</span>
-                                </label>
-                                <div className="flex items-center gap-1 col-span-2">
-                                  <input
-                                    type="color"
-                                    aria-label="Cor do vidro"
-                                    value={fx.tint || '#8B5CF6'}
-                                    onChange={(e) => updFx({ tint: e.target.value })}
-                                    className="w-7 h-[30px] rounded-md bg-[var(--bg-input)] border border-[var(--border)] cursor-pointer p-0.5 shrink-0"
-                                  />
-                                  <div className="flex-1 min-w-0">
-                                    <ScrubPill label="Tingimento" value={fx.tintAmount ?? 0} suffix="%" min={0} max={100} onChange={(v) => updFx({ tintAmount: v })} />
+
+                              {/* 4 compact sub-tabs for organized glass editing */}
+                              <div className="grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-[var(--bg-input)]" role="tablist" aria-label="Categorias do efeito vidro">
+                                {([
+                                  ['warp', 'Deformar'],
+                                  ['optics', 'Óptica'],
+                                  ['light', 'Luz'],
+                                  ['extras', 'Extras'],
+                                ] as const).map(([id, label]) => (
+                                  <button
+                                    key={id}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={glassSubTab === id}
+                                    onClick={() => setGlassSubTab(id)}
+                                    className={`h-6 rounded-md text-[9.5px] font-medium transition-colors ${
+                                      glassSubTab === id
+                                        ? 'bg-[var(--bg-panel)] text-[var(--text)] shadow-sm'
+                                        : 'text-[var(--text-muted)] hover:text-[var(--text)]'
+                                    }`}
+                                  >
+                                    {label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {glassSubTab === 'warp' && (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <label className="col-span-2 flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+                                    <span className="shrink-0">Lente</span>
+                                    <select
+                                      aria-label="Modo de deformação do vidro"
+                                      value={fx.warpMode || 'bezel'}
+                                      onChange={(e) => updFx({ warpMode: e.target.value as GlassWarpMode })}
+                                      className="studio-input flex-1 h-7 text-[10.5px]"
+                                    >
+                                      {(Object.entries(GLASS_WARP_LABELS) as Array<[GlassWarpMode, string]>).map(([k, v]) => (
+                                        <option key={k} value={k}>
+                                          {v}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                  <ScrubPill label="Refração" value={fx.lens ?? fx.refraction ?? 55} suffix="%" min={0} max={150} onChange={(v) => updFx({ lens: v, refraction: v })} />
+                                  <ScrubPill label="Zona borda" value={fx.edge ?? 28} suffix="px" min={4} max={90} onChange={(v) => updFx({ edge: v })} />
+                                  <ScrubPill label="Distorção" value={fx.distortion ?? 8} min={0} max={150} onChange={(v) => updFx({ distortion: v })} />
+                                  <ScrubPill label="Onda" value={fx.wave ?? 35} min={4} max={120} onChange={(v) => updFx({ wave: v })} />
+                                  <ScrubPill label="Eixo X" value={fx.warpX ?? 100} suffix="%" min={10} max={300} onChange={(v) => updFx({ warpX: v })} />
+                                  <ScrubPill label="Eixo Y" value={fx.warpY ?? 100} suffix="%" min={10} max={300} onChange={(v) => updFx({ warpY: v })} />
+                                  <ScrubPill label="Semente" value={fx.warpSeed ?? 7} min={1} max={99} onChange={(v) => updFx({ warpSeed: v })} />
+                                  <label className="flex items-center justify-center gap-1.5 bg-[var(--bg-input)] rounded-lg text-[10px] cursor-pointer">
+                                    <input type="checkbox" checked={!!fx.ribbed} onChange={(e) => updFx({ ribbed: e.target.checked })} className="accent-[var(--accent)]" />
+                                    <span>Canelado</span>
+                                  </label>
+                                </div>
+                              )}
+
+                              {glassSubTab === 'optics' && (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <ScrubPill label="Fosco" value={fx.frost ?? 6} suffix="px" min={0} max={48} onChange={(v) => updFx({ frost: v })} />
+                                  <ScrubPill label="Dispersão" value={fx.dispersion ?? 50} suffix="%" min={0} max={100} onChange={(v) => updFx({ dispersion: v })} />
+                                  <ScrubPill label="Âng. disp." value={fx.dispersionAngle ?? 0} suffix="°" min={-180} max={180} onChange={(v) => updFx({ dispersionAngle: v })} />
+                                  <ScrubPill label="Saturação" value={fx.sat ?? 145} suffix="%" min={0} max={300} onChange={(v) => updFx({ sat: v })} />
+                                  <ScrubPill label="Brilho F." value={fx.bright ?? 110} suffix="%" min={30} max={220} onChange={(v) => updFx({ bright: v })} />
+                                  <ScrubPill label="Contraste" value={fx.contrast ?? 100} suffix="%" min={40} max={220} onChange={(v) => updFx({ contrast: v })} />
+                                  <div className="col-span-2">
+                                    <ScrubPill label="Matiz (Hue)" value={fx.hue ?? 0} suffix="°" min={-180} max={180} onChange={(v) => updFx({ hue: v })} />
                                   </div>
                                 </div>
-                              </div>
+                              )}
+
+                              {glassSubTab === 'light' && (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <ScrubPill label="Reflexo" value={fx.specular ?? fx.gloss ?? 82} suffix="%" min={0} max={100} onChange={(v) => updFx({ gloss: v, specular: v })} />
+                                  <ScrubPill label="Nitidez" value={fx.specularSharpness ?? 50} suffix="%" min={0} max={100} onChange={(v) => updFx({ specularSharpness: v })} />
+                                  <ScrubPill label="Âng. Luz" value={fx.lightAngle ?? -45} suffix="°" min={-180} max={180} onChange={(v) => updFx({ lightAngle: v })} />
+                                  <ScrubPill label="Alcance" value={fx.lightDist ?? 70} suffix="%" min={0} max={100} onChange={(v) => updFx({ lightDist: v })} />
+                                  <ScrubPill label="Profund." value={fx.depth ?? 22} min={0} max={100} onChange={(v) => updFx({ depth: v })} />
+                                  <ScrubPill label="Espess. 3D" value={fx.thickness ?? 0} suffix="px" min={0} max={40} onChange={(v) => updFx({ thickness: v })} />
+                                  <div className="flex items-center gap-1 col-span-2">
+                                    <input
+                                      type="color"
+                                      aria-label="Cor da borda de vidro"
+                                      value={fx.rimColor || '#FFFFFF'}
+                                      onChange={(e) => updFx({ rimColor: e.target.value })}
+                                      className="w-7 h-[30px] rounded-md bg-[var(--bg-input)] border border-[var(--border)] cursor-pointer p-0.5 shrink-0"
+                                    />
+                                    <div className="flex-1 min-w-0">
+                                      <ScrubPill label="Borda Fresnel" value={fx.rim ?? 2} suffix="px" min={0} max={14} onChange={(v) => updFx({ rim: v })} />
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+
+                              {glassSubTab === 'extras' && (
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <ScrubPill label="Iridesc." value={fx.iridescence ?? 0} suffix="%" min={0} max={100} onChange={(v) => updFx({ iridescence: v })} />
+                                  <ScrubPill label="Cáustica" value={fx.caustics ?? 0} suffix="%" min={0} max={100} onChange={(v) => updFx({ caustics: v })} />
+                                  <ScrubPill label="Brilho int." value={fx.innerGlare ?? 0} suffix="%" min={0} max={100} onChange={(v) => updFx({ innerGlare: v })} />
+                                  <ScrubPill label="Micro-grão" value={fx.glassGrain ?? 0} suffix="%" min={0} max={100} onChange={(v) => updFx({ glassGrain: v })} />
+                                  <div className="flex items-center gap-1 col-span-2">
+                                    <input
+                                      type="color"
+                                      aria-label="Cor do vidro"
+                                      value={fx.tint || '#8B5CF6'}
+                                      onChange={(e) => updFx({ tint: e.target.value })}
+                                      className="w-7 h-[30px] rounded-md bg-[var(--bg-input)] border border-[var(--border)] cursor-pointer p-0.5 shrink-0"
+                                    />
+                                    <div className="flex-1 min-w-0">
+                                      <ScrubPill label="Tingimento" value={fx.tintAmount ?? 0} suffix="%" min={0} max={100} onChange={(v) => updFx({ tintAmount: v })} />
+                                    </div>
+                                  </div>
+                                  <label className="col-span-2 flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
+                                    <span className="shrink-0">Mescla</span>
+                                    <select
+                                      aria-label="Modo de mesclagem do tingimento"
+                                      value={fx.tintBlend || 'soft-light'}
+                                      onChange={(e) => updFx({ tintBlend: e.target.value as BlendMode })}
+                                      className="studio-input flex-1 h-7 text-[10.5px]"
+                                    >
+                                      {BLEND_MODES.map((m) => (
+                                        <option key={m} value={m}>
+                                          {m}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+                                </div>
+                              )}
                             </div>
                           )}
 
@@ -2202,6 +2371,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 onSwapColors={onSwapColors}
                 onDuplicateGrid={onDuplicateGrid}
                 onDuplicateRadial={onDuplicateRadial}
+                onInsertGlassShape={onInsertGlassShape}
                 onCopyFeedback={onCopyFeedback}
               />
             </>

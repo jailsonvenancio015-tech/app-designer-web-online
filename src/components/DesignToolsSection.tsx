@@ -31,6 +31,7 @@ import {
   type ColorHarmonyMode,
 } from '../utils/geometry';
 import { recolorSvgDataUrl, TOTAL_ICONS_COUNT } from '../utils/iconCatalog';
+import { createDefaultEffect, GLASS_PRESETS } from '../utils/store';
 import type { GeneratorTab } from './DesignGeneratorsModal';
 
 interface DesignToolsSectionProps {
@@ -47,6 +48,7 @@ interface DesignToolsSectionProps {
   onSwapColors?: () => void;
   onDuplicateGrid?: () => void;
   onDuplicateRadial?: () => void;
+  onInsertGlassShape?: (kind: 'card' | 'lens' | 'pill' | 'prism') => void;
   onCopyFeedback: (msg: string) => void;
 }
 
@@ -83,6 +85,7 @@ export const DesignToolsSection: React.FC<DesignToolsSectionProps> = ({
   onSwapColors,
   onDuplicateGrid,
   onDuplicateRadial,
+  onInsertGlassShape,
   onCopyFeedback,
 }) => {
   const [harmonyMode, setHarmonyMode] = useState<ColorHarmonyMode>('complementary');
@@ -215,6 +218,67 @@ export const DesignToolsSection: React.FC<DesignToolsSectionProps> = ({
         )}
       </section>
 
+      {/* 1b. Vidro Líquido Rápido (1-click apply or insert) */}
+      <section className="px-2.5 py-2 space-y-1.5 border-t border-[var(--border-subtle)]">
+        <div className="flex items-center justify-between px-0.5">
+          <h3 className="text-[10.5px] font-semibold text-[var(--text)]">Vidro Rápido</h3>
+          <span className="text-[9.5px] text-[var(--text-muted)]">{obj ? 'Aplicar' : 'Inserir'}</span>
+        </div>
+
+        {obj ? (
+          <div className="grid grid-cols-3 gap-1">
+            {GLASS_PRESETS.filter((p) =>
+              ['liquid', 'crystal', 'water', 'prism', 'magnifier', 'holo-slab'].includes(p.id)
+            ).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  updateOne((o) => {
+                    const existing = (o.effects || []).find((fx) => fx.type === 'glass');
+                    if (existing) {
+                      o.effects = o.effects.map((fx) =>
+                        fx.id === existing.id ? { ...fx, ...preset.values, enabled: true } : fx
+                      );
+                    } else {
+                      const created = { ...createDefaultEffect('glass'), ...preset.values };
+                      o.effects = [created, ...(o.effects || [])];
+                    }
+                    if (o.fill?.enabled && (o.fill.opacity ?? 100) > 25) {
+                      o.fill = { ...o.fill, opacity: 10 };
+                    }
+                  });
+                  onCopyFeedback(`Vidro ${preset.label} aplicado`);
+                }}
+                className="h-6 px-1.5 rounded-md bg-[var(--bg-input)] hover:bg-[var(--accent-soft)] text-[9.5px] font-medium text-[var(--text)] truncate transition-colors"
+                title={`Aplicar efeito de vidro ${preset.label}`}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+        ) : onInsertGlassShape ? (
+          <div className="grid grid-cols-4 gap-1">
+            {([
+              ['card', 'Card'],
+              ['lens', 'Lupa'],
+              ['pill', 'Pílula'],
+              ['prism', 'Prisma'],
+            ] as const).map(([kind, label]) => (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => onInsertGlassShape(kind)}
+                className="h-6 px-1 rounded-md bg-[var(--bg-input)] hover:bg-[var(--accent-soft)] text-[9.5px] font-medium text-[var(--text)] transition-colors"
+                title={`Inserir ${label} em vidro líquido`}
+              >
+                + {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
+      </section>
+
       {/* 2. Quick Actions (when selection exists) */}
       {obj && (
         <section className="px-3 py-2.5 space-y-2">
@@ -325,6 +389,88 @@ export const DesignToolsSection: React.FC<DesignToolsSectionProps> = ({
             )}
             <button
               type="button"
+              title="Reduzir escala em 10%"
+              onClick={() => updateOne((o) => {
+                o.w = Math.max(8, Math.round(o.w * 0.9));
+                o.h = Math.max(8, Math.round(o.h * 0.9));
+              })}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px]"
+            >
+              −10%
+            </button>
+            <button
+              type="button"
+              title="Aumentar escala em 10%"
+              onClick={() => updateOne((o) => {
+                o.w = Math.round(o.w * 1.1);
+                o.h = Math.round(o.h * 1.1);
+              })}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px]"
+            >
+              +10%
+            </button>
+            <button
+              type="button"
+              title="Aplicar canto contínuo iOS (Squircle)"
+              onClick={() => updateOne((o) => {
+                o.corners = undefined;
+                o.radius = Math.max(16, Math.round(Math.min(o.w, o.h) * 0.22));
+                o.cornerSmoothing = 60;
+              })}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px]"
+            >
+              Squircle
+            </button>
+            <button
+              type="button"
+              title="Adicionar brilho neon rápido"
+              onClick={() => {
+                updateOne((o) => {
+                  const g = createDefaultEffect('glow');
+                  g.color = o.fill?.color && o.fill.color !== '#FFFFFF' ? o.fill.color : '#0D99FF';
+                  o.effects = [...(o.effects || []), g];
+                });
+                onCopyFeedback('Glow adicionado');
+              }}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px]"
+            >
+              + Glow
+            </button>
+            <button
+              type="button"
+              title="Adicionar sombra suave rápida"
+              onClick={() => {
+                updateOne((o) => {
+                  o.effects = [...(o.effects || []), createDefaultEffect('drop-shadow')];
+                });
+                onCopyFeedback('Sombra adicionada');
+              }}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px]"
+            >
+              + Sombra
+            </button>
+            <button
+              type="button"
+              title="Resetar rotação, inclinação e 3D"
+              onClick={() => {
+                updateOne((o) => {
+                  o.rotation = 0;
+                  o.skewX = 0;
+                  o.skewY = 0;
+                  o.flipX = false;
+                  o.flipY = false;
+                  o.rotateX = 0;
+                  o.rotateY = 0;
+                  o.perspective = 0;
+                });
+                onCopyFeedback('Transformações resetadas');
+              }}
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-[var(--bg-hover)] text-[10px] col-span-2"
+            >
+              Resetar transf.
+            </button>
+            <button
+              type="button"
               title="Limpar todos os efeitos"
               onClick={() => {
                 updateOne((o) => {
@@ -337,9 +483,9 @@ export const DesignToolsSection: React.FC<DesignToolsSectionProps> = ({
                 });
                 onCopyFeedback('Efeitos limpos');
               }}
-              className="h-7 rounded bg-[var(--bg-input)] hover:bg-red-500/20 hover:text-red-300 text-[10px] col-span-4"
+              className="h-7 rounded bg-[var(--bg-input)] hover:bg-red-500/20 hover:text-red-300 text-[10px]"
             >
-              Limpar efeitos
+              Limpar FX
             </button>
           </div>
         </section>

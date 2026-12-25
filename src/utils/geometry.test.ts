@@ -199,13 +199,14 @@ test('FONT_CATALOG search, category filtering, and metadata lookup work', () => 
   assert.ok(meta.weights.includes(700));
 });
 
-test('GLASS_PRESETS provides 8 curated liquid glass recipes with transparency', () => {
-  assert.equal(GLASS_PRESETS.length, 8);
+test('GLASS_PRESETS provides 12 curated liquid glass recipes with independent opacity and warp modes', () => {
+  assert.equal(GLASS_PRESETS.length, 12);
   for (const preset of GLASS_PRESETS) {
     assert.ok(preset.id.length > 0);
     assert.ok(preset.label.length > 0);
     assert.equal(typeof preset.values.frost, 'number');
     assert.equal(typeof preset.values.glassOpacity, 'number');
+    assert.ok(preset.values.warpMode, `${preset.id} should define warpMode`);
   }
 });
 

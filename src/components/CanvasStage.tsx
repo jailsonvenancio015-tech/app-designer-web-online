@@ -32,13 +32,13 @@ import {
   GapCallout,
   GuideLine,
   hexToRgba,
-  lensRefractionMapUrl,
   ResizeMatchBracket,
   sanitizeRichTextHtml,
   simplifyPolyline,
   snapPointAngle45,
   uid,
 } from '../utils/geometry';
+import { computeGlassVisuals } from '../utils/glass';
 import { loadGoogleFont } from '../utils/fonts';
 import { makeBaseObject } from '../utils/store';
 import { childrenOf, frameLocalInsetClip, paintOrder } from '../utils/frames';
@@ -196,88 +196,12 @@ function buildObjectVisuals(
         },
       });
     } else if (fx.type === 'glass') {
-      const ang = fx.lightAngle ?? -45;
-      const far = (fx.lightDist ?? 70) / 100;
-      const rad = (ang * Math.PI) / 180;
-      const gOp = clamp((fx.glassOpacity ?? 100) / 100, 0, 1);
-      const gloss = clamp(((fx.specular ?? fx.gloss) ?? 82) / 100, 0, 1) * gOp;
-      const refr = clamp((fx.refraction ?? 80) / 100, 0, 1) * gOp;
-      const depth = clamp(fx.depth ?? 22, 0, 100) * gOp;
-      const disp = clamp((fx.dispersion ?? 50) / 100, 0, 1) * gOp;
-      const frost = Math.max(0, (fx.frost ?? 6) * gOp);
-      const sat = Math.round(100 + ((fx.sat ?? 145) - 100) * gOp);
-      const bright = Math.round(100 + ((fx.bright ?? 110) - 100) * gOp);
-
-      if ((!isDragging || highQualityDrag) && gOp > 0.02) {
-        const fid = `glass-${obj.id}`;
-        const str = (fx.lens ?? 55) * 2.2 * gOp;
-        const ab = (fx.dispersion ?? 50) * 0.22 * gOp;
-        const noisy = (fx.distortion ?? 0) > 0;
-        const freq = 0.3 / Math.max(1, fx.wave ?? 35);
-        const noiseNode = noisy
-          ? `<feTurbulence type="fractalNoise" baseFrequency="${freq.toFixed(3)} ${(freq * (fx.ribbed ? 0.02 : 1)).toFixed(3)}" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="${((fx.distortion ?? 0) * 1.4 * gOp).toFixed(1)}" xChannelSelector="R" yChannelSelector="G" result="w"/>`
-          : '';
-        const ch = (k: number, row: string) =>
-          `<feDisplacementMap in="${noisy ? 'w' : 'SourceGraphic'}" in2="map" scale="${(str + ab * (2 - k)).toFixed(1)}" xChannelSelector="R" yChannelSelector="G"/><feColorMatrix values="${row} 0 0 0 1 0" result="c${k}"/>`;
-        const mapUrl = lensRefractionMapUrl(
-          obj.w,
-          obj.h,
-          Math.min(obj.type === 'ellipse' ? 999 : obj.radius || 0, obj.w / 2, obj.h / 2),
-          fx.edge ?? 28
-        );
-        svgFilters.push(
-          `<filter id="${fid}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">${noiseNode}<feImage href="${mapUrl}" x="0" y="0" width="${Math.max(1, obj.w)}" height="${Math.max(1, obj.h)}" result="map"/>${ch(0, '1 0 0 0 0 0 0 0 0 0 0 0 0 0 0')}${ch(1, '0 0 0 0 0 0 1 0 0 0 0 0 0 0 0')}${ch(2, '0 0 0 0 0 0 0 0 0 0 0 0 1 0 0')}<feBlend in="c0" in2="c1" mode="screen"/><feBlend in2="c2" mode="screen"/></filter>`
-        );
-        backdrops.push(
-          `blur(${(frost * 0.6 + 2 * gOp).toFixed(1)}px) url(#${fid}) blur(${(frost * 0.6 + 2 * gOp).toFixed(1)}px) saturate(${sat}%) brightness(${bright}%)`
-        );
-      } else if (gOp > 0.02) {
-        backdrops.push(`blur(${(frost + 2 * gOp).toFixed(1)}px) saturate(${sat}%) brightness(${bright}%)`);
-      }
-
-      if (gOp > 0.01) {
-        const lx = Math.cos(rad) * (depth * 0.45);
-        const ly = Math.sin(rad) * (depth * 0.45);
-        shadows.push(`inset ${lx.toFixed(1)}px ${ly.toFixed(1)}px ${(depth * 0.9 + 2 * gOp).toFixed(1)}px rgba(255,255,255,${(gloss * 0.5).toFixed(2)})`);
-        shadows.push(`inset ${(-lx).toFixed(1)}px ${(-ly).toFixed(1)}px ${(depth * 1.1 + 4 * gOp).toFixed(1)}px rgba(0,0,0,${((0.18 + (fx.depth ?? 22) * 0.004) * gOp).toFixed(2)})`);
-        if (disp > 0.02) {
-          shadows.push(`inset 2px 0 ${Math.round(8 + disp * 10)}px rgba(0,229,255,${(disp * 0.28).toFixed(2)})`);
-          shadows.push(`inset -2px 0 ${Math.round(8 + disp * 10)}px rgba(255,64,129,${(disp * 0.24).toFixed(2)})`);
-        }
-        shadows.push(`${Math.round(-Math.sin(rad) * 14)}px ${Math.round(Math.cos(rad) * 14)}px 34px rgba(0,0,0,${(0.34 * gOp).toFixed(2)})`);
-        borderOverride = `1px solid rgba(255,255,255,${((0.18 + (gloss / Math.max(gOp, 0.01)) * 0.32) * gOp).toFixed(2)})`;
-
-        const p = 50 + Math.sin(rad) * (20 + far * 30);
-        const q = 50 - Math.cos(rad) * (20 + far * 30);
-        const white = (v: number) => `rgba(255,255,255,${(v * gloss).toFixed(2)})`;
-        overlays.push({
-          style: {
-            background: `radial-gradient(ellipse at ${p}% ${q}%, ${white(0.42)}, transparent ${65 - far * 30}%), radial-gradient(ellipse at ${100 - p}% ${100 - q}%, ${white(0.2)}, transparent 40%), linear-gradient(${ang + 180}deg, rgba(255,255,255,${(gloss * 0.28).toFixed(2)}) 0%, rgba(255,255,255,${(refr * 0.06).toFixed(2)}) 42%, transparent 72%)`,
-            mixBlendMode: 'screen',
-            opacity: gOp,
-          },
-        });
-        if ((fx.rim ?? 2) > 0) {
-          overlays.push({
-            style: {
-              padding: `${fx.rim ?? 2}px`,
-              background: `conic-gradient(from ${ang}deg, ${white(0.9)}, ${white(0.05)} 70deg, ${white(0.1)} 120deg, ${white(0.7)} 180deg, ${white(0.08)} 240deg, ${white(0.05)} 290deg, ${white(0.9)})`,
-              WebkitMask: 'linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)',
-              WebkitMaskComposite: 'xor',
-              maskComposite: 'exclude',
-              opacity: gOp,
-            },
-          });
-        }
-        if ((fx.tintAmount ?? 0) > 0) {
-          overlays.push({
-            style: {
-              backgroundColor: hexToRgba(fx.tint || '#8B5CF6', clamp(((fx.tintAmount ?? 0) / 100) * gOp, 0, 1)),
-              mixBlendMode: 'soft-light',
-            },
-          });
-        }
-      }
+      const g = computeGlassVisuals(obj, fx, { isDragging, highQualityDrag });
+      if (g.svgFilter) svgFilters.push(g.svgFilter);
+      if (g.backdropFilter) backdrops.push(g.backdropFilter);
+      shadows.push(...g.shadows);
+      if (g.borderOverride) borderOverride = g.borderOverride;
+      overlays.push(...g.overlays);
     } else if (fx.type === 'glow') {
       const col = hexToRgba(fx.color || '#0D99FF', (fx.opacity ?? 80) / 100);
       const colSoft = hexToRgba(fx.color || '#0D99FF', ((fx.opacity ?? 80) * 0.55) / 100);

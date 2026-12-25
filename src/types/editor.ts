@@ -128,6 +128,16 @@ export interface ExportSetting {
   includeBounds?: boolean;
 }
 
+export type GlassWarpMode =
+  | 'bezel'
+  | 'convex'
+  | 'concave'
+  | 'wave'
+  | 'ripple'
+  | 'prism'
+  | 'cylinder'
+  | 'liquid';
+
 export interface EffectItem {
   id: string;
   type: EffectType;
@@ -158,12 +168,17 @@ export interface EffectItem {
   refraction?: number;
   depth?: number;
   dispersion?: number;
+  dispersionAngle?: number;
   frost?: number;
   aperture?: number;
   lens?: number;
   edge?: number;
   distortion?: number;
   wave?: number;
+  warpMode?: GlassWarpMode;
+  warpX?: number;
+  warpY?: number;
+  warpSeed?: number;
   ribbed?: boolean;
   sat?: number;
   bright?: number;
@@ -171,10 +186,19 @@ export interface EffectItem {
   hue?: number;
   progressive?: boolean;
   specular?: number;
+  specularSharpness?: number;
   glassOpacity?: number;
+  bodyColor?: string;
   rim?: number;
+  rimColor?: string;
+  iridescence?: number;
+  caustics?: number;
+  innerGlare?: number;
+  glassGrain?: number;
   tint?: string;
   tintAmount?: number;
+  tintBlend?: BlendMode;
+  thickness?: number;
 }
 
 export interface TextSettings {
